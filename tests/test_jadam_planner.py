@@ -122,6 +122,18 @@ class JadamPlannerTests(unittest.TestCase):
             self.assertEqual(jms["fases"][-1]["hari_pertama"], 30)
             self.assertEqual(jms["fases"][-1]["mode"], "berdasarkan_pengamatan")
 
+    def test_crop_work_steps_do_not_schedule_universal_jadam_sprays(self):
+        for crop in CROPS.values():
+            for step in crop["langkah"]:
+                fase, tugas = step[1], step[2]
+                self.assertNotIn("JLF 1:20", fase + " " + tugas)
+                self.assertNotIn("Siram JLF 1:20", fase)
+                self.assertNotIn("Semprot JS + JHS + JWA", fase)
+                self.assertNotIn("interval 7-10 hari", tugas)
+            semai_steps = [x for x in crop["langkah"] if x[1].lower() == "semai"]
+            for step in semai_steps:
+                self.assertNotIn("JMS", step[2].upper())
+
     def test_jadam_crop_profiles_do_not_force_fixed_jlf_or_pesticide_sprays(self):
         for crop_key, profile in JADAM_KALIBRASI_TANAMAN.items():
             apps = profile["aplikasi"]
