@@ -130,7 +130,9 @@ export default function ManajemenJadam() {
           <input type="date" required value={b.tanggal_produksi} onChange={(e) => setB({ ...b, tanggal_produksi: e.target.value })} />
           <label>Perkiraan siap (opsional, bukan otomatis dinyatakan layak)</label>
           <input type="date" value={b.perkiraan_siap} onChange={(e) => setB({ ...b, perkiraan_siap: e.target.value })} />
-          <label>Batas pakai hasil penilaian Anda (opsional)</label>\n          <input type="date" value={b.batas_pakai} onChange={(e) => setB({ ...b, batas_pakai: e.target.value })} />\n          <label>Kondisi penyimpanan</label>
+          <label>Batas pakai hasil penilaian Anda (opsional)</label>
+          <input type="date" value={b.batas_pakai} onChange={(e) => setB({ ...b, batas_pakai: e.target.value })} />
+          <label>Kondisi penyimpanan</label>
           <input value={b.kondisi_simpan} onChange={(e) => setB({ ...b, kondisi_simpan: e.target.value })} placeholder="Contoh: wadah tertutup, teduh" />
           <label>Catatan bahan / proses</label>
           <textarea value={b.catatan} onChange={(e) => setB({ ...b, catatan: e.target.value })} />
