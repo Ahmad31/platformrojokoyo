@@ -75,11 +75,10 @@ JADAM_MASTER = {
         "nama": "JADAM Herbal Solution",
         "fungsi": "Ekstrak herbal untuk sasaran organisme pengganggu tertentu; hanya berdasarkan pemantauan.",
         "kategori": "perlindungan_kondisional",
-        "batch_acuan_liter": None,
+        "batch_acuan_liter": 14,
         "bahan_resep": [
             {"bahan": "Herbal segar pilihan (mis. daun/bagian tanaman yang ditentukan)", "jumlah": 1, "satuan": "kg"},
-            {"bahan": "Air lunak - varian pressure pot", "jumlah": 20, "satuan": "liter"},
-            {"bahan": "Air lunak - varian panci biasa", "jumlah": 25, "satuan": "liter"},
+            {"bahan": "Air lunak (varian pressure pot)", "jumlah": 20, "satuan": "liter"},
         ],
         "status_resep": "referensi_ekstraksi_jadam_perlu_pilih_varian_herbal",
         "proses": "Acuan JADAM: 1 kg herbal segar per 20 L air untuk pressure pot atau 25 L untuk panci biasa; perebusan sekitar 4 jam (pressure pot) atau 5 jam (panci biasa), hasil cairan sekitar 70% volume awal. Jenis herbal dan efektivitas harus dipilih sesuai sasaran serta diuji lokal.",
