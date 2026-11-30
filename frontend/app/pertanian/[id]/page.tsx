@@ -49,13 +49,19 @@ export default function Detail() {
           </p>
 
           <div className="card">
-            <h3>Jadwal</h3>
-            <table><tbody>
-              <tr><td>Mulai persiapan</td><td>{a.jadwal.mulai}</td></tr>
-              <tr><td>Tanam</td><td>{a.jadwal.tanam}</td></tr>
-              <tr><td>Panen perdana</td><td><b>{a.jadwal.panen_perdana}</b></td></tr>
-              <tr><td>Panen selesai</td><td>{a.jadwal.panen_selesai}</td></tr>
-            </tbody></table>
+            <h3>Jadwal rekomendasi budidaya</h3>
+            {d.jadwal_rekomendasi && <table><tbody>
+              <tr><td>Mulai persiapan</td><td>{d.jadwal_rekomendasi.tanggal_mulai_persiapan}</td></tr>
+              {d.jadwal_rekomendasi.tanggal_semai && <tr><td>Perkiraan semai</td><td>{d.jadwal_rekomendasi.tanggal_semai}</td></tr>}
+              <tr><td>{d.jadwal_rekomendasi.metode_tanam === "semai" ? "Perkiraan pindah tanam" : "Perkiraan tanam langsung"}</td><td><b>{d.jadwal_rekomendasi.tanggal_tanam}</b></td></tr>
+              <tr><td>Perkiraan panen perdana</td><td>{d.jadwal_rekomendasi.tanggal_panen_perdana}</td></tr>
+              <tr><td>Perkiraan panen selesai</td><td>{d.jadwal_rekomendasi.tanggal_panen_selesai}</td></tr>
+            </tbody></table>}
+            <p className="muted">{d.jadwal_rekomendasi?.dasar || "Jadwal dihitung dari data master tanaman."}</p>
+            <p><b>Status:</b> {d.proyek.jadwal_dikonfirmasi ? "Rencana telah dikonfirmasi" : "Rencana awal belum dikonfirmasi"}</p>
+            <h4>Informasi lahan</h4>
+            <p>{(d.analisis_lahan?.data_tersedia || []).join(" · ")}</p>
+            {(d.analisis_lahan?.data_opsional_belum_tersedia || []).length > 0 && <p className="muted">Data opsional yang belum tersedia: {d.analisis_lahan.data_opsional_belum_tersedia.join(", ")}</p>}
           </div>
 
           {rencanaJadam && (
