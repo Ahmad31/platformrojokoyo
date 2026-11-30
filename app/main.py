@@ -229,7 +229,7 @@ def seed_data():
             if t and "elastisitas_hasil" not in (t.data.get("tanam") or {}):
                 t.data = {**t.data, "tanam": {**t.data["tanam"], "elastisitas_hasil": 0.6}}
                 s.add(t)
-        for kode, profil in profil_master.items():
+        for kode, profil in JADAM_MASTER.items():
             key = f"input:{kode}"
             if not s.get(JadamMasterConfig, key):
                 s.add(JadamMasterConfig(kunci=key, data=profil))
