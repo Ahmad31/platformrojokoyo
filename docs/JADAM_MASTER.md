@@ -70,3 +70,67 @@ python -m unittest discover -s tests
 - Aplikasi lama tanpa batch tetap ditampilkan sebagai riwayat, tetapi tidak mengurangi stok karena sumber batch dan volume konsentratnya tidak diketahui. Catatan lama tidak diubah otomatis.
 - Sistem menolak pengeluaran yang melebihi stok tersedia. Untuk menghindari ketidakakuratan, operator harus mencatat konsentrat aktual yang diambil, bukan volume air/larutan akhir.
 - Stok saat ini adalah ledger pengeluaran, belum mencakup koreksi stok manual, tumpah/rusak, pemindahan antarproyek, maupun retur. Fitur penyesuaian stok dan evaluasi biaya per batch dapat menjadi iterasi berikutnya.
+
+
+## Prediksi per fase, rekomendasi stok, dan evaluasi rencana
+
+Kalibrasi tanaman mendukung dua bentuk konfigurasi:
+
+1. **Format lama (kompatibel)**: satu objek jadwal per input, dengan `hari_pertama`, `ulang_hari`, `hari_terakhir`, `mode`, dan opsional `volume_larutan_liter_per_ha`.
+2. **Format fase**: objek input memiliki properti `fases` berupa daftar fase. Setiap fase dapat memiliki nama `fase`, rentang hari, interval, mode, dan volume L/ha sendiri. Contoh struktur:
+
+```json
+{
+  "JMS": {
+    "fases": [
+      {
+        "fase": "Vegetatif",
+        "hari_pertama": 20,
+        "ulang_hari": 10,
+        "hari_terakhir": 40,
+        "mode": "terjadwal",
+        "volume_larutan_liter_per_ha": 800
+      },
+      {
+        "fase": "Generatif",
+        "hari_pertama": 50,
+        "ulang_hari": 10,
+        "hari_terakhir": 80,
+        "mode": "terjadwal",
+        "volume_larutan_liter_per_ha": 1200
+      }
+    ]
+  }
+}
+```
+
+Angka pada contoh JSON hanya ilustrasi struktur, bukan dosis budidaya. Volume L/ha wajib diisi dari kalibrasi alat pada fase dan tajuk yang sesuai. Jika nilai fase kosong, sistem tidak mengarang kebutuhan.
+
+### Ringkasan stok dan rekomendasi produksi
+
+Endpoint `GET /proyek/{id}/jadam/ringkasan-stok` membandingkan total kebutuhan konsentrat pada snapshot rencana dengan stok batch berstatus `siap_digunakan`. Batch menunggu pemeriksaan, tidak layak, atau melewati batas pakai tidak dihitung sebagai stok tersedia.
+
+- Kekurangan = maksimum(0, kebutuhan konsentrat − stok layak).
+- Batch tambahan = pembulatan ke atas(kekurangan / ukuran batch acuan).
+- Volume produksi disarankan = batch tambahan × ukuran batch acuan.
+- Estimasi bahan produksi = bahan resep acuan × batch tambahan.
+
+Jika kebutuhan belum dapat dihitung karena kalibrasi/rasio belum tervalidasi, status ditampilkan sebagai `belum_dapat_dihitung`. JLF yang belum memiliki resep dan ukuran batch tidak akan diberi rekomendasi bahan/batch palsu.
+
+Tombol **Gunakan rekomendasi** mengisi formulir produksi dengan jenis input dan volume produksi yang disarankan. Petani tetap harus mencatat volume aktual yang benar-benar diproduksi dan melakukan pemeriksaan batch.
+
+### Evaluasi rencana dibanding realisasi
+
+Endpoint evaluasi menambahkan rencana volume larutan/konsentrat, selisih realisasi, dan persentase realisasi volume kerja. Catatan aplikasi tanpa batch tidak dapat dihitung sebagai pengeluaran konsentrat; sistem mempertahankan nilai aktual ledger apa adanya.
+
+Perbandingan volume bukan penilaian efektivitas agronomis. Evaluasi hasil tanaman memerlukan pengamatan kondisi tanaman, sasaran gangguan, cuaca, petak pembanding, serta data hasil panen.
+
+### Pengujian tambahan
+
+Jalankan:
+
+```bash
+python -m unittest discover -s tests
+```
+
+Test mencakup kalkulasi luas/pengenceran, fase dengan volume berbeda, perlakuan rasio belum tervalidasi, jadwal kondisional, serta rekomendasi produksi berdasarkan stok batch layak.
