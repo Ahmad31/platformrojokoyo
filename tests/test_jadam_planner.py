@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from types import SimpleNamespace
 
-from app.main import buat_rencana_jadam, hitung_rekomendasi_stok_jadam
+from app.main import (\n    analisis_kelengkapan_lahan, buat_rencana_jadam, hitung_rekomendasi_stok_jadam,\n    susun_rekomendasi_jadwal,\n)
 from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
 
 
@@ -54,6 +54,27 @@ class JadamPlannerTests(unittest.TestCase):
                 },
             }
         }
+
+    def test_recommended_crop_dates_are_derived_from_master(self):
+        crop = CROPS["cabai_rawit"]
+        schedule = susun_rekomendasi_jadwal(crop, date(2027, 1, 1))
+        self.assertEqual(schedule["tanggal_mulai_persiapan"], "2027-01-01")
+        self.assertEqual(schedule["tanggal_semai"], "2027-01-06")
+        self.assertEqual(schedule["tanggal_pindah_tanam"], "2027-01-31")
+        self.assertEqual(schedule["metode_tanam"], "semai")
+
+    def test_direct_sowing_has_no_seedling_or_transplant_date(self):
+        schedule = susun_rekomendasi_jadwal(CROPS["kangkung"], date(2027, 1, 1))
+        self.assertIsNone(schedule["tanggal_semai"])
+        self.assertIsNone(schedule["tanggal_pindah_tanam"])
+        self.assertEqual(schedule["tanggal_tanam"], "2027-01-15")
+
+    def test_land_context_marks_missing_measurements_without_inventing_values(self):
+        result = analisis_kelengkapan_lahan({"lokasi": "Desa A", "ph_tanah": None}, "milik_sendiri")
+        self.assertEqual(result["status"], "data_awal")
+        self.assertIn("Lokasi lahan", result["data_tersedia"])
+        self.assertIn("pH tanah hasil pengukuran", result["data_opsional_belum_tersedia"])
+        self.assertIn("tidak menyimpulkan pH", result["catatan"])
 
     def test_calculates_area_dilution_and_recipe_scale(self):
         plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
