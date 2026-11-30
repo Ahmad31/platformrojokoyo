@@ -198,6 +198,8 @@ Test mencakup kalkulasi luas/pengenceran, fase dengan volume berbeda, perlakuan 
 
 Tanggal rekomendasi diturunkan dari `hari_persiapan`, metode tanam, dan langkah fase tanaman pada master. Tanggal tersebut adalah estimasi dari data master, bukan prakiraan cuaca atau jaminan bibit siap pindah tanam. Pemeriksaan bibit dan kesiapan lahan tetap dilakukan sebelum pelaksanaan.
 
+Untuk tanaman dengan metode semai, pratinjau proyek menampilkan referensi soil foundation JMS sebanyak 3–4 aplikasi sebelum pindah tanam. Sistem sengaja belum membuat tanggal/interval otomatis karena interval kalender dan volume perlu aturan khusus tanaman serta validasi lokal. Jeda 2–3 hari tidak diperlakukan sebagai aturan universal. Tanaman dengan tanam langsung memerlukan aturan tersendiri dan tidak menyalin jadwal pindah tanam.
+
 ### Gudang pusat
 
 - `JadamBatchPusat` menyimpan batch di satu lokasi bersama per akun pengguna.
