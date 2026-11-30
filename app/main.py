@@ -743,10 +743,24 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
         t = session.get(Tanaman, p.nama_tanaman)
         if t:
             item = []
-            for l in crop_dict(t)["langkah"]:
+            crop = crop_dict(t)
+            for l in crop["langkah"]:
                 ulang, sampai = l.get("ulang_hari", 0), l.get("sampai_hari", 0)
                 hari_list = range(l["hari"], sampai + 1, ulang) if ulang > 0 and sampai > l["hari"] else [l["hari"]]
                 item += [(h, l["fase"], l["tugas"]) for h in hari_list]
+
+            # Tambahkan tugas produksi/pemeriksaan JADAM hanya bila lead time telah dikonfigurasi.
+            rencana = pastikan_rencana_jadam(session, p, crop)
+            for input_jadam in rencana.get("input", []):
+                if input_jadam.get("tanggal_mulai_produksi"):
+                    tanggal_prod = date.fromisoformat(input_jadam["tanggal_mulai_produksi"])
+                    hari_prod = (tanggal_prod - p.tanggal_mulai).days
+                    item.append((hari_prod, "Produksi input JADAM", f"Mulai produksi {input_jadam['kode']} sesuai resep dan volume rencana"))
+                    if input_jadam.get("tanggal_penggunaan_pertama"):
+                        tanggal_cek = date.fromisoformat(input_jadam["tanggal_penggunaan_pertama"])
+                        hari_cek = (tanggal_cek - p.tanggal_mulai).days
+                        item.append((hari_cek, "Pemeriksaan input JADAM", f"Periksa kesiapan dan mutu batch {input_jadam['kode']} sebelum digunakan"))
+
             for i, (h, fase, desk) in enumerate(sorted(item, key=lambda x: x[0])):
                 session.add(Tugas(proyek_id=p.id, urutan=i, tanggal=p.tanggal_mulai + timedelta(days=h),
                                   fase=fase, deskripsi=desk))
