@@ -186,8 +186,8 @@ export default function ManajemenJadam() {
 
       <div className="card">
         <h3>4. Riwayat aplikasi</h3>
-        {aplikasi.length === 0 ? <p className="muted">Belum ada aplikasi tercatat.</p> : <table><thead><tr><th>Tanggal</th><th>Input</th><th>Volume</th><th>Dasar / hasil pengamatan</th></tr></thead>
-          <tbody>{aplikasi.map((x) => <tr key={x.id}><td>{x.tanggal}</td><td>{x.jenis}</td><td>{x.volume_liter} L<div className="muted">{x.pengenceran}</div></td><td>{x.dasar_aplikasi || "—"}<div className="muted">{x.hasil_pengamatan}</div></td></tr>)}</tbody>
+        {aplikasi.length === 0 ? <p className="muted">Belum ada aplikasi tercatat.</p> : <table><thead><tr><th>Tanggal</th><th>Input / batch</th><th>Konsentrat keluar</th><th>Larutan kerja</th><th>Dasar / hasil pengamatan</th></tr></thead>
+          <tbody>{aplikasi.map((x) => <tr key={x.id}><td>{x.tanggal}</td><td>{x.jenis}<div className="muted">{x.nama_batch || (x.batch_id ? `Batch #${x.batch_id}` : "Tanpa batch tercatat")}</div></td><td>{x.volume_batch_liter == null ? "—" : `${x.volume_batch_liter} L`}</td><td>{x.volume_liter} L<div className="muted">{x.pengenceran}</div></td><td>{x.dasar_aplikasi || "—"}<div className="muted">{x.hasil_pengamatan}</div></td></tr>)}</tbody>
         </table>}
       </div>
     </Shell>
