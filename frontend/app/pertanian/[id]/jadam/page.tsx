@@ -16,7 +16,7 @@ export default function ManajemenJadam() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
-  const [a, setA] = useState({ batch_id: "", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
+  const [a, setA] = useState({ batch_id: "", volume_batch_liter: "0.5", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
 
   const muat = useCallback(async () => {
     try {
@@ -64,6 +64,7 @@ export default function ManajemenJadam() {
     try {
       await api(`/proyek/${id}/jadam/aplikasi`, { method: "POST", body: JSON.stringify({
         ...a, batch_id: a.batch_id ? Number(a.batch_id) : null,
+        volume_batch_liter: a.batch_id ? Number(a.volume_batch_liter) : null,
         volume_liter: Number(a.volume_liter)
       }) });
       setA({ ...a, volume_liter: "5", hasil_pengamatan: "", catatan: "" }); await muat();
@@ -96,6 +97,7 @@ export default function ManajemenJadam() {
           </tr>)}</tbody>
         </table></div>
         <p className="muted">{rencana.dasar_perhitungan}</p>
+        {rencana.input.map((x: any) => x.jumlah_batch_penuh != null && <p className="muted" key={x.kode}><b>{x.kode}:</b> kebutuhan terhitung {x.total_konsentrat_terjadwal_liter} L; ekuivalen {x.jumlah_batch_penuh} batch penuh ({x.volume_produksi_batch_penuh_liter} L), potensi sisa {x.potensi_sisa_batch_liter} L. Bahan untuk batch penuh: {x.bahan_batch_penuh?.map((v: any) => `${v.bahan} ${v.jumlah} ${v.satuan}`).join(", ") || "belum ada resep tervalidasi"}.</p>)}
         <ul>{rencana.peringatan.map((x: string) => <li key={x}>{x}</li>)}</ul>
         <button type="button" disabled={busy} onClick={async () => {
           setBusy(true); setErr("");
@@ -131,10 +133,11 @@ export default function ManajemenJadam() {
       <div className="card">
         <h3>2. Stok dan pemeriksaan batch</h3>
         {batch.length === 0 ? <p className="muted">Belum ada batch yang dicatat.</p> : <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Batch</th><th>Produksi / volume</th><th>Status</th><th>Tanggal siap / batas pakai</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>Batch</th><th>Produksi / volume</th><th>Stok tersedia</th><th>Status</th><th>Tanggal siap / batas pakai</th><th>Aksi</th></tr></thead>
           <tbody>{batch.map((x) => <tr key={x.id}>
             <td><b>{x.jenis}</b><div className="muted">{x.nama_batch || `Batch #${x.id}`}</div></td>
-            <td>{x.tanggal_produksi}<div className="muted">{x.volume_liter} L</div></td>
+            <td>{x.tanggal_produksi}<div className="muted">{x.volume_liter} L diproduksi</div></td>
+            <td><b>{x.volume_tersedia_liter ?? x.volume_liter} L</b><div className="muted">tersedia</div></td>
             <td>{x.status === "siap_digunakan" ? "Siap digunakan" : x.status === "tidak_layak" ? "Tidak layak" : x.status === "melewati_batas_pakai" ? "Lewat batas pakai" : "Menunggu pemeriksaan"}</td>
             <td>{x.tanggal_siap || "—"}<div className="muted">Batas: {x.batas_pakai || "belum ditentukan"}</div></td>
             <td>{x.status === "menunggu_pemeriksaan" && <button type="button" disabled={busy} onClick={() => tandaiLayak(x)}>Periksa & tandai layak</button>}</td>
@@ -154,11 +157,16 @@ export default function ManajemenJadam() {
             setA({ ...a, batch_id: e.target.value, jenis: x?.jenis || a.jenis });
           }}>
             <option value="">Tidak memilih batch</option>
-            {siap.map((x) => <option key={x.id} value={x.id}>{x.jenis} · {x.nama_batch || `#${x.id}`} · {x.volume_liter} L</option>)}
+            {siap.map((x) => <option key={x.id} value={x.id}>{x.jenis} · {x.nama_batch || `#${x.id}`} · tersedia {x.volume_tersedia_liter} L</option>)}
           </select>
           <label>Tanggal aplikasi</label>
           <input type="date" required value={a.tanggal} onChange={(e) => setA({ ...a, tanggal: e.target.value })} />
-          <label>Volume larutan yang digunakan (liter)</label>
+          {a.batch_id && <>
+            <label>Volume konsentrat yang diambil dari batch (liter)</label>
+            <input type="number" min="0.001" step="0.001" required value={a.volume_batch_liter} onChange={(e) => setA({ ...a, volume_batch_liter: e.target.value })} />
+            <p className="muted">Angka ini mengurangi stok batch. Isikan volume konsentrat yang benar-benar diambil, bukan volume larutan setelah diencerkan.</p>
+          </>}
+          <label>Volume larutan kerja yang diaplikasikan (liter)</label>
           <input type="number" min="0.1" step="0.1" required value={a.volume_liter} onChange={(e) => setA({ ...a, volume_liter: e.target.value })} />
           <label>Pengenceran / dosis</label>
           <input value={a.pengenceran} onChange={(e) => setA({ ...a, pengenceran: e.target.value })} placeholder="Catat sesuai panduan input dan uji lokal" />
