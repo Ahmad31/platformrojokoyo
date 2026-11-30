@@ -59,3 +59,14 @@ Jalankan unit test dari root repository:
 ```bash
 python -m unittest discover -s tests
 ```
+
+
+## Siklus batch dan mutasi stok
+
+- Perencanaan menampilkan kebutuhan konsentrat terjadwal, jumlah batch penuh (dibulatkan ke atas), volume produksi, potensi sisa, dan estimasi bahan untuk batch penuh. Nilai ini hanya tersedia jika volume aplikasi, rasio, dan ukuran resep acuan telah terisi/tervalidasi.
+- Volume larutan kerja yang disemprot/disiram **berbeda** dari volume konsentrat yang diambil dari batch. Saat aplikasi memakai batch, isi keduanya secara terpisah.
+- Setiap aplikasi yang memilih batch dan mencatat volume konsentrat membuat satu mutasi stok keluar. Sisa stok = volume produksi batch − seluruh mutasi keluar.
+- Penghapusan catatan aplikasi menghapus mutasi yang terkait sehingga stok kembali. Riwayat aplikasi menampilkan batch sumber, konsentrat keluar, dan volume larutan kerja.
+- Aplikasi lama tanpa batch tetap ditampilkan sebagai riwayat, tetapi tidak mengurangi stok karena sumber batch dan volume konsentratnya tidak diketahui. Catatan lama tidak diubah otomatis.
+- Sistem menolak pengeluaran yang melebihi stok tersedia. Untuk menghindari ketidakakuratan, operator harus mencatat konsentrat aktual yang diambil, bukan volume air/larutan akhir.
+- Stok saat ini adalah ledger pengeluaran, belum mencakup koreksi stok manual, tumpah/rusak, pemindahan antarproyek, maupun retur. Fitur penyesuaian stok dan evaluasi biaya per batch dapat menjadi iterasi berikutnya.
