@@ -1143,6 +1143,54 @@ def sisa_stok_batch(session: Session, batch: JadamBatch) -> float:
     return round(max(0.0, float(batch.volume_liter) - terpakai), 3)
 
 
+
+def hitung_rekomendasi_stok_jadam(rencana: dict, batch_rows: list[dict]) -> list[dict]:
+    """Bandingkan kebutuhan konsentrat terjadwal dengan stok batch yang layak dipakai."""
+    hasil = []
+    for item in rencana.get("input", []):
+        kode = item["kode"]
+        tersedia = round(sum(
+            float(x.get("volume_tersedia_liter") or 0)
+            for x in batch_rows
+            if x.get("jenis") == kode and x.get("status") == "siap_digunakan"
+        ), 3)
+        kebutuhan = item.get("total_konsentrat_terjadwal_liter")
+        acuan = item.get("batch_acuan_liter")
+        if kebutuhan is None:
+            status, kurang, batch_tambahan, volume_produksi, bahan = "belum_dapat_dihitung", None, None, None, None
+        else:
+            kurang = round(max(0.0, float(kebutuhan) - tersedia), 3)
+            batch_tambahan = (
+                math.ceil(kurang / float(acuan))
+                if kurang > 0 and acuan is not None and float(acuan) > 0 else 0
+            )
+            volume_produksi = (
+                round(batch_tambahan * float(acuan), 3)
+                if batch_tambahan is not None and acuan is not None and float(acuan) > 0 else None
+            )
+            bahan = (
+                [
+                    {"bahan": b["bahan"], "jumlah": round(float(b["jumlah"]) * batch_tambahan, 3), "satuan": b["satuan"]}
+                    for b in item.get("bahan_resep", [])
+                ] if batch_tambahan and item.get("bahan_resep") else []
+            )
+            status = "stok_mencukupi" if kurang <= 0 else "perlu_produksi" if batch_tambahan is not None else "resep_batch_belum_tersedia"
+        hasil.append({
+            "kode": kode,
+            "nama": item.get("nama"),
+            "kebutuhan_konsentrat_liter": kebutuhan,
+            "stok_layak_tersedia_liter": tersedia,
+            "kekurangan_liter": kurang,
+            "jumlah_batch_tambahan": batch_tambahan,
+            "volume_produksi_disarankan_liter": volume_produksi,
+            "bahan_produksi_disarankan": bahan,
+            "status": status,
+            "detail_fase": item.get("detail_fase", []),
+            "catatan": "Stok hanya menjumlahkan batch berstatus siap digunakan. Rekomendasi produksi tidak menggantikan pemeriksaan mutu dan SOP.",
+        })
+    return hasil
+
+
 def jadam_batch_out(x: JadamBatch) -> dict:
     hari_ini = date.today()
     if x.status_mutu == "tidak_layak":
@@ -1186,6 +1234,27 @@ def daftar_batch_jadam(proyek_id: int, user: User = Depends(user_aktif), session
     proyek_milik(session, user, proyek_id)
     rows = session.exec(select(JadamBatch).where(JadamBatch.proyek_id == proyek_id).order_by(JadamBatch.tanggal_produksi.desc(), JadamBatch.id.desc())).all()
     return [{**jadam_batch_out(x), "volume_tersedia_liter": sisa_stok_batch(session, x)} for x in rows]
+
+
+@app.get("/proyek/{proyek_id}/jadam/ringkasan-stok")
+def ringkasan_stok_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tanaman = session.get(Tanaman, p.nama_tanaman)
+    if not tanaman:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    rencana = pastikan_rencana_jadam(session, p, crop_dict(tanaman))
+    rows = session.exec(select(JadamBatch).where(JadamBatch.proyek_id == proyek_id)).all()
+    batch_out = [
+        {**jadam_batch_out(x), "volume_tersedia_liter": sisa_stok_batch(session, x)}
+        for x in rows
+    ]
+    return {
+        "proyek_id": proyek_id,
+        "tanaman": rencana["proyek"]["tanaman"],
+        "luas_m2": rencana["proyek"]["luas_m2"],
+        "per_input": hitung_rekomendasi_stok_jadam(rencana, batch_out),
+        "catatan": "Kebutuhan berasal dari snapshot rencana proyek. Perbarui rencana setelah mengubah kalibrasi Data Master.",
+    }
 
 
 @app.post("/proyek/{proyek_id}/jadam/batch", status_code=201)
@@ -1306,6 +1375,11 @@ def evaluasi_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sess
         .order_by(JadamAplikasi.tanggal, JadamAplikasi.id)
     ).all()
     ringkasan = {}
+    plan_row = session.get(RencanaJadam, proyek_id)
+    planned = {
+        item["kode"]: item
+        for item in (plan_row.data.get("input", []) if plan_row else [])
+    }
     for row in rows:
         item = ringkasan.setdefault(row.jenis, {
             "jenis": row.jenis,
@@ -1334,6 +1408,23 @@ def evaluasi_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sess
     for item in ringkasan.values():
         item["total_larutan_kerja_liter"] = round(item["total_larutan_kerja_liter"], 3)
         item["total_konsentrat_keluar_liter"] = round(item["total_konsentrat_keluar_liter"], 3)
+        target = planned.get(item["jenis"], {})
+        target_larutan = target.get("estimasi_total_larutan_liter")
+        target_konsentrat = target.get("total_konsentrat_terjadwal_liter")
+        item["rencana_larutan_kerja_liter"] = target_larutan
+        item["rencana_konsentrat_liter"] = target_konsentrat
+        item["selisih_larutan_kerja_liter"] = (
+            round(item["total_larutan_kerja_liter"] - float(target_larutan), 3)
+            if target_larutan is not None else None
+        )
+        item["selisih_konsentrat_liter"] = (
+            round(item["total_konsentrat_keluar_liter"] - float(target_konsentrat), 3)
+            if target_konsentrat is not None else None
+        )
+        item["persentase_realisasi_larutan"] = (
+            round(item["total_larutan_kerja_liter"] / float(target_larutan) * 100, 1)
+            if target_larutan is not None and float(target_larutan) > 0 else None
+        )
         hasil.append(item)
     return {
         "proyek_id": proyek_id,
