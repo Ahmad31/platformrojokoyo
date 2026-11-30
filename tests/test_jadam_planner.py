@@ -116,20 +116,34 @@ class JadamPlannerTests(unittest.TestCase):
             self.assertIn("opsional", pindah[2].lower())
 
             jms = JADAM_KALIBRASI_TANAMAN[crop_key]["aplikasi"]["JMS"]
-            self.assertEqual(jms["fases"][0]["hari_pertama"], 20)
-            self.assertEqual(jms["fases"][0]["mode"], "terjadwal")
-            self.assertEqual(jms["fases"][1]["hari_pertama"], 30)
-            self.assertEqual(jms["fases"][1]["mode"], "berdasarkan_pengamatan")
+            self.assertGreaterEqual(len(jms["fases"]), 3)
+            self.assertEqual(jms["fases"][0]["hari_pertama"], 0)
+            self.assertEqual(jms["fases"][0]["mode"], "berdasarkan_pengamatan")
+            self.assertEqual(jms["fases"][-1]["hari_pertama"], 30)
+            self.assertEqual(jms["fases"][-1]["mode"], "berdasarkan_pengamatan")
+
+    def test_jadam_crop_profiles_do_not_force_fixed_jlf_or_pesticide_sprays(self):
+        for crop_key, profile in JADAM_KALIBRASI_TANAMAN.items():
+            apps = profile["aplikasi"]
+            self.assertEqual(apps["JLF"]["mode"], "berdasarkan_pengamatan")
+            for code in ("JS", "JHS"):
+                if code in apps:
+                    self.assertEqual(apps[code]["mode"], "berdasarkan_pengamatan")
+            if "JWA" in apps:
+                self.assertEqual(apps["JWA"]["mode"], "pendamping_aplikasi")
+            if "JMS" in apps:
+                phases = apps["JMS"].get("fases", [apps["JMS"]])
+                self.assertTrue(all(x["mode"] == "berdasarkan_pengamatan" for x in phases))
 
     def test_jms_planner_separates_soil_preparation_and_optional_root_treatment(self):
         self.calibration["cabai_rawit"]["aplikasi"]["JMS"] = JADAM_KALIBRASI_TANAMAN["cabai_rawit"]["aplikasi"]["JMS"]
         plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
         item = plan["input"][0]
-        self.assertEqual(item["tanggal_penggunaan_pertama"], "2026-12-21")
-        self.assertEqual(item["tanggal_mulai_produksi"], "2026-12-19")
-        self.assertEqual(item["detail_fase"][0]["fase"], "Persiapan tanah sebelum pindah tanam")
-        self.assertEqual(item["detail_fase"][1]["mode"], "berdasarkan_pengamatan")
-        self.assertIsNone(item["detail_fase"][1]["total_larutan_liter"])
+        self.assertEqual(item["tanggal_penggunaan_pertama"], "2026-12-01")
+        self.assertIsNone(item["tanggal_mulai_produksi"])
+        self.assertEqual(item["detail_fase"][0]["mode"], "berdasarkan_pengamatan")
+        self.assertIn("soil foundation", item["detail_fase"][0]["fase"].lower())
+        self.assertTrue(all(x["total_larutan_liter"] is None for x in item["detail_fase"]))
 
     def test_stock_recommendation_uses_only_ready_stock(self):
         plan = {
