@@ -33,6 +33,9 @@ export default function Pertanian() {
           luas_m2: Number(f.luas_m2), sumber_air: f.sumber_air, tanggal_mulai: f.tanggal_mulai || null,
         }),
       });
+      if (!Number.isInteger(p?.id) || p.id <= 0) {
+        throw new Error("Backend tidak mengembalikan ID proyek berupa integer. Periksa response POST /proyek dan versi backend yang sedang berjalan.");
+      }
       router.push(`/pertanian/${p.id}`);
     } catch (e: any) {
       setErr(e.message);
