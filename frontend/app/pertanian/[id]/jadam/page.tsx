@@ -91,17 +91,26 @@ export default function ManajemenJadam() {
       {rencana && <div className="card">
         <h3>Rencana JADAM otomatis untuk proyek</h3>
         <p className="muted">{rencana.proyek.tanaman} · {rencana.proyek.luas_m2} m² · mulai {rencana.proyek.tanggal_mulai}</p>
-        <p className="muted">{rencana.dasar_perhitungan}</p>
-        {rencana.input.length === 0 ? <p className="muted">Belum ada input JADAM pada data master tanaman ini.</p> : <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Input</th><th>Estimasi master</th><th>Rencana</th><th>Fase / jadwal penggunaan</th></tr></thead>
-          <tbody>{rencana.input.map((x: any, i: number) => <tr key={x.kode + i}>
-            <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td>
-            <td>{x.jumlah_indikatif} {x.satuan}</td>
-            <td>{x.status_rencana === "kondisional" ? "Kondisional" : "Direncanakan"}<div className="muted">{x.tanggal_mulai_produksi ? `Mulai produksi: ${x.tanggal_mulai_produksi}` : "Lead time produksi belum dikonfigurasi"}<div className="muted">Penggunaan pertama: {x.tanggal_penggunaan_pertama || "belum dijadwalkan"}</div></div></td>
-            <td>{x.tahap_penggunaan}<div className="muted">{x.jadwal_penggunaan_master?.map((j: any) => `${j.tanggal}: ${j.tugas}${j.ulang_hari ? ` (ulang ${j.ulang_hari} hari)` : ""}`).join(" · ") || x.catatan_master}</div></td>
+        <p><b>Status kalibrasi:</b> {rencana.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi" : "Belum terkalibrasi"}</p>
+        <p className="muted">{rencana.kalibrasi.panduan}</p>
+        <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Input</th><th>Mode</th><th>Volume konsentrat</th><th>Waktu</th><th>Status resep</th></tr></thead>
+          <tbody>{rencana.input.map((x: any) => <tr key={x.kode}>
+            <td><b>{x.kode}</b><div className="muted">{x.nama}</div><div className="muted">{x.fungsi}</div></td>
+            <td>{x.mode === "terjadwal" ? "Terjadwal" : x.mode === "pendamping_aplikasi" ? "Pendamping" : "Berdasarkan pengamatan"}</td>
+            <td>{x.konsentrat_per_aplikasi_liter == null ? "Belum dapat dihitung" : `${x.konsentrat_per_aplikasi_liter} L/aplikasi`}<div className="muted">{x.total_konsentrat_terjadwal_liter == null ? "Total belum dihitung" : `Total ${x.total_konsentrat_terjadwal_liter} L`}</div></td>
+            <td>{x.tanggal_mulai_produksi ? `Produksi: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama}</div></td>
+            <td>{x.status_resep}</td>
           </tr>)}</tbody>
-        </table></div>}
-        <ul>{rencana.aturan.map((x: string) => <li key={x}>{x}</li>)}</ul>
+        </table></div>
+        <p className="muted">{rencana.dasar_perhitungan}</p>
+        <ul>{rencana.peringatan.map((x: string) => <li key={x}>{x}</li>)}</ul>
+        <button type="button" disabled={busy} onClick={async () => {
+          setBusy(true); setErr("");
+          try { const updated = await api<any>(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" }); setRencana(updated); }
+          catch (e: any) { setErr(e.message); }
+          finally { setBusy(false); }
+        }}>Perbarui rencana dari Data Master</button>
       </div>}
 
       <div className="card">
