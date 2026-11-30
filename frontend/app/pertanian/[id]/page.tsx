@@ -32,7 +32,7 @@ export default function Detail() {
   const a = d?.analisis;
   return (
     <Shell>
-      <Link href="/pertanian">← Semua projek</Link> · <Link href={`/pertanian/${id}/pelaksanaan`}><b>Mulai pelaksanaan →</b></Link> · <Link href={`/pertanian/${id}/laporan`}>Laporan</Link> · <Link href={`/pertanian/${id}/bibit`}>Kalkulator bibit</Link>
+      <Link href="/pertanian">← Semua projek</Link> · <Link href={`/pertanian/${id}/pelaksanaan`}><b>Mulai pelaksanaan →</b></Link> · <Link href={`/pertanian/${id}/laporan`}>Laporan</Link> · <Link href={`/pertanian/${id}/bibit`}>Kalkulator bibit</Link> · <Link href={`/pertanian/${id}/jadam`}><b>Manajemen JADAM →</b></Link>
       {err && <p className="err">{err}</p>}
       {!a ? (
         !err && <p className="muted">Menganalisis…</p>
