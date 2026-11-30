@@ -16,7 +16,7 @@ export default function ManajemenJadam() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
-  const [a, setA] = useState({ batch_id: "", volume_batch_liter: "0.5", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
+  const [a, setA] = useState({ batch_id: "", volume_batch_liter: "", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
 
   const muat = useCallback(async () => {
     try {
@@ -154,7 +154,7 @@ export default function ManajemenJadam() {
           <label>Batch sumber (opsional)</label>
           <select value={a.batch_id} onChange={(e) => {
             const x = siap.find((v) => String(v.id) === e.target.value);
-            setA({ ...a, batch_id: e.target.value, jenis: x?.jenis || a.jenis });
+            setA({ ...a, batch_id: e.target.value, volume_batch_liter: "", jenis: x?.jenis || a.jenis });
           }}>
             <option value="">Tidak memilih batch</option>
             {siap.map((x) => <option key={x.id} value={x.id}>{x.jenis} · {x.nama_batch || `#${x.id}`} · tersedia {x.volume_tersedia_liter} L</option>)}
