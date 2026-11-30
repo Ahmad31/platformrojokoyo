@@ -148,8 +148,8 @@ JADAM_KALIBRASI_TANAMAN = {
         "metode_kalibrasi": "Kalibrasi volume semprot pada fase vegetatif dan generatif; tajuk berubah sehingga catat kondisi saat pengukuran.",
         "aplikasi": {
             "JMS": {"fases": [
-                {"fase": "Soil foundation sebelum pindah tanam (3-4 aplikasi sebagai panduan program; waktu mengikuti kondisi lahan)", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
-                {"fase": "Soil foundation menjelang pembungaan (berdasarkan fase aktual)", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 140, "mode": "berdasarkan_pengamatan"},
+                {"fase": "Evaluasi soil foundation sebelum pindah tanam (berdasarkan kondisi tanah dan uji lokal)", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+                {"fase": "Evaluasi soil foundation pada fase pembungaan aktual", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 140, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Perlakuan akar bibit sebelum pindah tanam (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
             ]},
             "JLF": {"hari_pertama": 37, "ulang_hari": 0, "hari_terakhir": 140, "mode": "berdasarkan_pengamatan"},
