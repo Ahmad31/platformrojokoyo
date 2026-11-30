@@ -54,15 +54,24 @@ export default function InventoriJadam() {
         <h3>Proyeksi kebutuhan seluruh proyek</h3>
         <p>{proyeksi.jumlah_proyek} proyek · Lokasi: {proyeksi.lokasi}</p>
         <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Input</th><th>Kebutuhan siklus</th><th>Stok siap</th><th>Kekurangan</th><th>Status</th></tr></thead>
+          <thead><tr><th>Input</th><th>Kebutuhan terjadwal</th><th>Stok awal siap</th><th>Defisit proyeksi</th><th>Status</th></tr></thead>
           <tbody>{(proyeksi.per_input || []).map((x: any) => <tr key={x.kode}>
             <td><b>{x.kode}</b></td>
-            <td>{x.kebutuhan_siklus_liter == null ? "Belum dapat dihitung" : `${x.kebutuhan_siklus_liter} L`}</td>
-            <td>{x.stok_siap_liter} L</td>
-            <td>{x.kekurangan_liter == null ? "—" : `${x.kekurangan_liter} L`}</td>
-            <td>{x.status}</td>
+            <td>{x.kebutuhan_terjadwal_liter == null ? "Belum dapat dihitung" : `${x.kebutuhan_terjadwal_liter} L`}</td>
+            <td>{x.stok_awal_siap_liter} L</td>
+            <td>{x.kekurangan_kumulatif_liter == null ? "—" : `${x.kekurangan_kumulatif_liter} L`}</td>
+            <td>{x.status}{x.tanggal_kebutuhan_kritis ? <div className="muted">Kritis: {x.tanggal_kebutuhan_kritis}</div> : null}</td>
           </tr>)}</tbody>
         </table></div>
+        <h4>Timeline kebutuhan dan waktu mulai produksi</h4>
+        {(proyeksi.timeline || []).length === 0 ? <p className="muted">Belum ada kebutuhan terjadwal yang dapat dihitung. Input berdasarkan pengamatan atau belum terkalibrasi tidak dipaksakan menjadi jadwal.</p> : <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Tanggal kebutuhan</th><th>Input</th><th>Kebutuhan</th><th>Stok proyeksi sebelum</th><th>Defisit</th><th>Mulai produksi paling lambat</th></tr></thead>
+          <tbody>{proyeksi.timeline.map((x: any, i: number) => <tr key={i}>
+            <td>{x.tanggal_kebutuhan}</td><td>{x.kode}</td><td>{x.kebutuhan_liter} L</td>
+            <td>{x.stok_proyeksi_sebelum_liter} L</td><td>{x.kekurangan_liter} L</td>
+            <td>{x.mulai_produksi_paling_lambat || "Lead time belum dikonfigurasi"}</td>
+          </tr>)}</tbody>
+        </table></div>}
         <p className="muted">{proyeksi.catatan}</p>
         <h4>Proyek dalam perhitungan</h4>
         <ul>{(proyeksi.proyek || []).map((p: any) => <li key={p.proyek_id}>{p.nama} · {p.tanaman} · mulai {p.tanggal_mulai} · {p.jadwal_dikonfirmasi ? "dikonfirmasi" : "belum dikonfirmasi"}</li>)}</ul>
