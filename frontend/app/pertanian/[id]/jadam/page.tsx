@@ -91,7 +91,7 @@ export default function ManajemenJadam() {
             <td>{x.mode === "terjadwal" ? "Terjadwal" : x.mode === "pendamping_aplikasi" ? "Pendamping" : "Berdasarkan pengamatan"}</td>
             <td>{x.konsentrat_per_aplikasi_liter == null ? "Belum dapat dihitung" : `${x.konsentrat_per_aplikasi_liter} L/aplikasi`}<div className="muted">{x.total_konsentrat_terjadwal_liter == null ? "Total belum dihitung" : `Total ${x.total_konsentrat_terjadwal_liter} L`}</div></td>
             <td>{x.bahan_produksi_estimasi?.map((b: any) => <div key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>) || "Menunggu kalibrasi dan resep tervalidasi"}</td>
-            <td>{x.tanggal_mulai_produksi ? `Produksi mulai: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama}</div></td>
+            <td>{x.tanggal_mulai_produksi ? `Mulai produksi: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">{x.tanggal_mulai_produksi_terakhir ? `Batas mulai terakhir: ${x.tanggal_mulai_produksi_terakhir}` : ""}</div><div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama}</div></td>
             <td>{x.status_resep}<div className="muted">{x.sumber_referensi?.map((url: string) => <a key={url} href={url} target="_blank" rel="noreferrer">Sumber JADAM</a>)}</div></td>
           </tr>)}</tbody>
         </table></div>
