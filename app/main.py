@@ -948,55 +948,144 @@ def tambah_batch_inventori_jadam(data: JadamBatchPusatIn, user: User = Depends(u
 
 @app.get("/inventori/jadam/proyeksi")
 def proyeksi_inventori_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
-    """Ringkasan kebutuhan satu siklus seluruh proyek dibanding stok siap di gudang pusat."""
+    """Proyeksi kebutuhan per tanggal dan saran waktu produksi dari aturan terjadwal yang tervalidasi."""
     proyek_rows = session.exec(select(Proyek).where(Proyek.user_id == user.id)).all()
     batch_rows = session.exec(select(JadamBatchPusat).where(JadamBatchPusat.user_id == user.id)).all()
     hari_ini = datetime.now(ZoneInfo("Asia/Jakarta")).date()
-    stok = {}
-    for batch in batch_rows:
-        if (
-            batch.status_mutu == "layak" and batch.tanggal_siap is not None
-            and batch.tanggal_siap <= hari_ini
-            and (batch.batas_pakai is None or batch.batas_pakai >= hari_ini)
-        ):
-            stok[batch.jenis] = stok.get(batch.jenis, 0.0) + batch.volume_liter
-    kebutuhan = {}
-    belum_terhitung = set()
-    rincian_proyek = []
+
+    # Kumpulkan kebutuhan per tanggal dari fase aplikasi yang memang terjadwal.
+    permintaan: dict[str, dict[str, float]] = {}
+    kebutuhan_tidak_terhitung: dict[str, set[str]] = {}
+    proyek_ringkas = []
     for proyek in proyek_rows:
         rencana = session.get(RencanaJadam, proyek.id)
-        item_rows = (rencana.data or {}).get("input", []) if rencana else []
-        for item in item_rows:
-            kode = item.get("kode")
-            nilai = item.get("total_konsentrat_terjadwal_liter")
-            if not kode:
-                continue
-            if nilai is None:
-                belum_terhitung.add(kode)
-            else:
-                kebutuhan[kode] = kebutuhan.get(kode, 0.0) + float(nilai)
-        rincian_proyek.append({
+        input_rows = (rencana.data or {}).get("input", []) if rencana else []
+        proyek_ringkas.append({
             "proyek_id": proyek.id, "nama": proyek.nama, "tanaman": proyek.nama_tanaman,
             "tanggal_mulai": proyek.tanggal_mulai.isoformat(),
             "jadwal_dikonfirmasi": proyek.jadwal_dikonfirmasi,
         })
-    semua_kode = sorted(set(kebutuhan) | set(stok) | belum_terhitung)
+        for item in input_rows:
+            kode = item.get("kode")
+            if not kode:
+                continue
+            detail = item.get("detail_fase") or []
+            if not detail and item.get("tanggal_penggunaan_pertama"):
+                detail = [{
+                    "mode": item.get("mode"),
+                    "tanggal_penggunaan_pertama": item.get("tanggal_penggunaan_pertama"),
+                    "jumlah_aplikasi_terjadwal": item.get("jumlah_aplikasi_terjadwal"),
+                    "interval_hari": item.get("interval_hari"),
+                    "konsentrat_per_aplikasi_liter": item.get("konsentrat_per_aplikasi_liter"),
+                    "total_konsentrat_liter": item.get("total_konsentrat_terjadwal_liter"),
+                }]
+            for fase in detail:
+                if fase.get("mode") != "terjadwal":
+                    if fase.get("total_konsentrat_liter") is None:
+                        kebutuhan_tidak_terhitung.setdefault(kode, set()).add(proyek.nama)
+                    continue
+                jumlah = fase.get("jumlah_aplikasi_terjadwal")
+                per_aplikasi = fase.get("konsentrat_per_aplikasi_liter")
+                tanggal_awal = fase.get("tanggal_penggunaan_pertama")
+                if jumlah is None or per_aplikasi is None or not tanggal_awal:
+                    kebutuhan_tidak_terhitung.setdefault(kode, set()).add(proyek.nama)
+                    continue
+                interval = int(fase.get("interval_hari") or 0)
+                awal = date.fromisoformat(tanggal_awal)
+                for n in range(int(jumlah)):
+                    tanggal = awal + timedelta(days=n * interval)
+                    key = tanggal.isoformat()
+                    permintaan.setdefault(key, {})
+                    permintaan[key][kode] = permintaan[key].get(kode, 0.0) + float(per_aplikasi)
+
+    # Stok awal siap dan batch produksi yang diperkirakan siap pada masa mendatang.
+    stok_awal: dict[str, float] = {}
+    batch_mendatang: dict[str, list[dict]] = {}
+    for batch in batch_rows:
+        if batch.status_mutu == "tidak_layak":
+            continue
+        if batch.tanggal_siap and batch.tanggal_siap <= hari_ini and (
+            batch.batas_pakai is None or batch.batas_pakai >= hari_ini
+        ) and batch.status_mutu == "layak":
+            stok_awal[batch.jenis] = stok_awal.get(batch.jenis, 0.0) + batch.volume_liter
+        elif batch.perkiraan_siap:
+            batch_mendatang.setdefault(batch.jenis, []).append({
+                "tanggal": batch.perkiraan_siap,
+                "volume": batch.volume_liter,
+                "batas_pakai": batch.batas_pakai,
+                "status_mutu": batch.status_mutu,
+            })
+
+    kode_semua = sorted(
+        set(stok_awal)
+        | {kode for harian in permintaan.values() for kode in harian}
+        | set(kebutuhan_tidak_terhitung)
+        | {b.jenis for b in batch_rows}
+    )
+    profil, _ = konfigurasi_jadam(session)
+    timeline = []
     per_input = []
-    for kode in semua_kode:
-        perlu = kebutuhan.get(kode)
-        tersedia = round(stok.get(kode, 0.0), 3)
+    for kode in kode_semua:
+        saldo = float(stok_awal.get(kode, 0.0))
+        mendatang = sorted(batch_mendatang.get(kode, []), key=lambda x: x["tanggal"])
+        sudah_ditambahkan = set()
+        kebutuhan_total = 0.0
+        kekurangan_total = 0.0
+        tanggal_kritis = None
+        lead_max = (profil.get(kode) or {}).get("waktu_proses_hari_max")
+        for tanggal_text in sorted(permintaan):
+            tanggal = date.fromisoformat(tanggal_text)
+            for idx, batch in enumerate(mendatang):
+                if idx in sudah_ditambahkan:
+                    continue
+                if batch["tanggal"] <= tanggal and (
+                    batch["batas_pakai"] is None or batch["batas_pakai"] >= tanggal
+                ):
+                    saldo += batch["volume"]
+                    sudah_ditambahkan.add(idx)
+            kebutuhan = permintaan[tanggal_text].get(kode, 0.0)
+            if kebutuhan <= 0:
+                continue
+            kebutuhan_total += kebutuhan
+            saldo_sebelum = saldo
+            saldo -= kebutuhan
+            kekurangan = max(0.0, -saldo)
+            if kekurangan > 0:
+                kekurangan_total += kekurangan
+                tanggal_kritis = tanggal_text
+            tanggal_mulai_produksi = (
+                (tanggal - timedelta(days=int(lead_max))).isoformat()
+                if lead_max is not None else None
+            )
+            timeline.append({
+                "tanggal_kebutuhan": tanggal_text, "kode": kode,
+                "kebutuhan_liter": round(kebutuhan, 3),
+                "stok_proyeksi_sebelum_liter": round(saldo_sebelum, 3),
+                "kekurangan_liter": round(kekurangan, 3),
+                "mulai_produksi_paling_lambat": tanggal_mulai_produksi,
+                "status": "perlu_produksi" if kekurangan > 0 else "stok_diproyeksikan_cukup",
+            })
         per_input.append({
-            "kode": kode, "kebutuhan_siklus_liter": round(perlu, 3) if perlu is not None else None,
-            "stok_siap_liter": tersedia,
-            "kekurangan_liter": round(max(0.0, perlu - tersedia), 3) if perlu is not None else None,
-            "status": "perlu_kalibrasi" if kode in belum_terhitung or perlu is None else ("stok_mencukupi" if tersedia >= perlu else "perlu_produksi"),
+            "kode": kode,
+            "kebutuhan_terjadwal_liter": round(kebutuhan_total, 3),
+            "stok_awal_siap_liter": round(stok_awal.get(kode, 0.0), 3),
+            "kekurangan_kumulatif_liter": round(kekurangan_total, 3),
+            "tanggal_kebutuhan_kritis": tanggal_kritis,
+            "waktu_proses_hari_max": lead_max,
+            "proyek_belum_dapat_dihitung": sorted(kebutuhan_tidak_terhitung.get(kode, set())),
+            "status": (
+                "perlu_konfigurasi_atau_observasi"
+                if kebutuhan_tidak_terhitung.get(kode) and kebutuhan_total == 0
+                else ("perlu_produksi" if kekurangan_total > 0 else "stok_diproyeksikan_cukup")
+            ),
         })
     return {
         "lokasi": "Gudang pusat",
         "jumlah_proyek": len(proyek_rows),
         "per_input": per_input,
-        "proyek": rincian_proyek,
-        "catatan": "Perhitungan ini menjumlahkan kebutuhan siklus yang sudah dapat dihitung. Belum memperhitungkan reservasi stok, batch yang akan siap pada tanggal mendatang, atau pemakaian aktual dari gudang pusat.",
+        "timeline": sorted(timeline, key=lambda x: (x["tanggal_kebutuhan"], x["kode"])),
+        "proyek": proyek_ringkas,
+        "catatan": "Timeline hanya menghitung fase aplikasi terjadwal dengan volume dan rasio yang dapat dihitung. Fase berdasarkan pengamatan tetap ditampilkan sebagai kebutuhan belum pasti dan tidak dipaksakan menjadi konsumsi. Batch mendatang dihitung sebagai pasokan proyeksi, bukan stok siap pakai. Alokasi dan pengeluaran aktual lintas proyek belum diaktifkan pada tahap ini.",
     }
 
 
