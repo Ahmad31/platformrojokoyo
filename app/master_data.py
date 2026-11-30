@@ -123,7 +123,7 @@ JADAM_KALIBRASI_TANAMAN = {
         "metode_kalibrasi": "Ukur volume air yang benar-benar dibutuhkan untuk membasahi area uji dengan alat dan pola aplikasi yang akan dipakai.",
         "aplikasi": {
             "JMS": {"fases": [
-                {"fase": "Evaluasi soil foundation sebelum pindah tanam (berdasarkan kondisi tanah dan uji lokal)", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+                {"fase": "Evaluasi soil foundation sebelum pindah tanam; fase pembungaan aktual", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Evaluasi soil foundation pada fase pembungaan aktual", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Perlakuan akar bibit sebelum pindah tanam (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
             ]},
@@ -148,7 +148,7 @@ JADAM_KALIBRASI_TANAMAN = {
         "metode_kalibrasi": "Kalibrasi volume semprot pada fase vegetatif dan generatif; tajuk berubah sehingga catat kondisi saat pengukuran.",
         "aplikasi": {
             "JMS": {"fases": [
-                {"fase": "Evaluasi soil foundation sebelum pindah tanam (berdasarkan kondisi tanah dan uji lokal)", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+                {"fase": "Evaluasi soil foundation sebelum pindah tanam; fase pembungaan aktual", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Evaluasi soil foundation pada fase pembungaan aktual", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 140, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Perlakuan akar bibit sebelum pindah tanam (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
             ]},
@@ -189,7 +189,7 @@ CROPS = {
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma dan kumpulkan sebagai bahan JLF. Olah minimum (cangkul/rotary dangkal), jaga struktur tanah."),
             (5, "Semai", "Semai di tray menggunakan media pembibitan yang matang, bersih, gembur, dan memiliki drainase baik. Jaga kelembapan; lama semai sekitar 25 hari sesuai kondisi bibit."),
-            (20, "Bedengan & pupuk dasar", "Buat bedengan lebar 100 cm, tinggi 30 cm. Tebar kompos matang dan pasang mulsa jerami. JMS untuk persiapan tanah hanya digunakan setelah metode dan volume divalidasi secara lokal."),
+            (20, "Bedengan & pupuk dasar", "Buat bedengan lebar 100 cm, tinggi 30 cm. Tebar kompos matang dan pasang mulsa jerami. Evaluasi soil foundation JADAM sebelum pindah tanam; bila dipilih, program dapat melibatkan JMS, JLF, air, garam laut, dan rock dust melalui irigasi. Tentukan metode dan volume melalui validasi lokal, bukan dosis otomatis."),
             (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x60 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati, bersihkan gulma."),
             (37, "Evaluasi kebutuhan nutrisi (JLF)", "Amati pertumbuhan, warna daun, kondisi tanah, dan riwayat pemupukan. Bila diperlukan, gunakan JLF dengan resep khusus sesuai bahan baku dan tujuan nutrisi; tentukan pengenceran melalui uji skala kecil. Catat bahan, dosis, dan hasil aplikasi aktual."),
@@ -233,9 +233,9 @@ CROPS = {
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), cangkul ringan, buat bedengan lebar 100 cm."),
-            (10, "Pupuk dasar", "Tebar kompos matang dan ratakan. JMS dapat dipertimbangkan setelah kalibrasi serta uji lokal; jangan gunakan rasio contoh sebagai dosis baku."),
+            (10, "Pupuk dasar", "Tebar kompos matang dan ratakan sebelum tebar benih. Evaluasi soil foundation JADAM; bila dipilih, program dapat melibatkan JMS, JLF, air, garam laut, dan rock dust melalui irigasi sesuai metode serta validasi lokal."),
             (14, "Tebar benih", "Tebar/larik benih rapat, tutup tanah tipis, siram rutin."),
-            (21, "Evaluasi kebutuhan nutrisi (JLF)", "Amati pertumbuhan dan kondisi tanaman. Bila diperlukan, gunakan JLF dengan resep khusus sesuai bahan baku dan tujuan nutrisi; tentukan pengenceran melalui uji skala kecil. Kendalikan ulat hanya jika ditemukan."),
+            (21, "Evaluasi kebutuhan nutrisi (JLF)", "Amati pertumbuhan, warna daun, kondisi tanah, dan riwayat pemupukan. Bila diperlukan, gunakan JLF dengan resep khusus sesuai bahan baku dan tujuan nutrisi; tentukan pengenceran melalui uji skala kecil. Periksa bawah daun dan pucuk; lakukan pengendalian hanya setelah hama/kerusakan teridentifikasi."),
             (42, "Panen", "Cabut atau potong saat tinggi 25-30 cm, sebelum berbunga."),
         ],
         "limbah": [
@@ -276,7 +276,7 @@ CROPS = {
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), olah minimum, pastikan drainase baik."),
             (5, "Semai", "Semai di tray menggunakan media pembibitan yang matang, bersih, gembur, dan memiliki drainase baik. Jaga kelembapan; lama semai sekitar 21-25 hari sesuai kondisi bibit."),
-            (20, "Bedengan & pupuk dasar", "Bedengan lebar 100 cm; tebar kompos matang + kapur/cangkang sesuai kebutuhan tanah; pasang mulsa. JMS untuk persiapan tanah hanya digunakan setelah metode dan volume divalidasi secara lokal."),
+            (20, "Bedengan & pupuk dasar", "Bedengan lebar 100 cm; tebar kompos matang + kapur/cangkang hanya sesuai kebutuhan tanah; pasang mulsa. Evaluasi soil foundation JADAM sebelum pindah tanam; bila dipilih, program dapat melibatkan JMS, JLF, air, garam laut, dan rock dust melalui irigasi. Validasi metode dan volume secara lokal."),
             (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x70 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati dan bersihkan gulma."),
             (37, "Evaluasi kebutuhan nutrisi (JLF)", "Amati pertumbuhan, warna daun, kondisi tanah, dan riwayat pemupukan. Bila diperlukan, gunakan JLF dengan resep khusus sesuai bahan baku dan tujuan nutrisi; tentukan pengenceran melalui uji skala kecil. Catat bahan, dosis, dan hasil aplikasi aktual."),
