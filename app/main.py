@@ -570,6 +570,8 @@ def admin_ubah_master_input_jadam(kode: str, data: dict, _: User = Depends(admin
     if data.get("waktu_proses_hari_min") is not None and data.get("waktu_proses_hari_max") is not None and data["waktu_proses_hari_max"] < data["waktu_proses_hari_min"]:
         raise HTTPException(400, "Waktu proses maksimum tidak boleh lebih kecil dari minimum")
     ratio = data.get("rasio_konsentrat_air", {})
+    if not isinstance(ratio, dict):
+        raise HTTPException(400, "rasio_konsentrat_air harus berupa objek")
     for field in ("bagian_konsentrat", "bagian_air"):
         value = ratio.get(field)
         if value is not None and (not isinstance(value, (int, float)) or value <= 0):
@@ -598,8 +600,12 @@ def admin_ubah_kalibrasi_jadam(kunci: str, data: dict, _: User = Depends(admin_a
     if volume is not None and (not isinstance(volume, (int, float)) or volume <= 0):
         raise HTTPException(400, "Volume larutan per hektare harus > 0 atau null")
     aplikasi = data.get("aplikasi", {})
+    if not isinstance(aplikasi, dict):
+        raise HTTPException(400, "aplikasi harus berupa objek")
     kode_valid = set(JADAM_MASTER)
     for kode, event in aplikasi.items():
+        if not isinstance(event, dict):
+            raise HTTPException(400, f"Konfigurasi jadwal {kode} harus berupa objek")
         if kode not in kode_valid:
             raise HTTPException(400, f"Kode input tidak dikenal: {kode}")
         first, interval, last = event.get("hari_pertama", 0), event.get("ulang_hari", 0), event.get("hari_terakhir", 0)
