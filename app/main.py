@@ -584,9 +584,24 @@ def rekomendasi_proyek(data: RekomendasiProyekIn, user: User = Depends(user_akti
             "status": "perlu_dihitung" if kebutuhan is None else ("stok_mencukupi" if tersedia >= kebutuhan else "perlu_produksi"),
             "catatan": "Kebutuhan belum dapat dihitung karena aturan aplikasi/kalibrasi masih kondisional atau belum tervalidasi." if kebutuhan is None else "Perbandingan kebutuhan siklus proyek dengan stok siap pakai di gudang pusat; belum memperhitungkan alokasi proyek lain.",
         })
+    jadwal_persiapan_jadam = {
+        "input": "JMS",
+        "tujuan": "Evaluasi soil foundation sebelum penanaman/pindah tanam",
+        "anchor": "tanggal_pindah_tanam" if jadwal["metode_tanam"] == "semai" else "tanggal_tanam",
+        "jumlah_aplikasi_referensi_min": 3 if jadwal["metode_tanam"] == "semai" else None,
+        "jumlah_aplikasi_referensi_max": 4 if jadwal["metode_tanam"] == "semai" else None,
+        "tanggal_aplikasi": [],
+        "status": "perlu_kalibrasi_interval_per_tanaman",
+        "catatan": (
+            "Referensi JADAM menyebut soil foundation dilakukan beberapa kali sebelum pindah tanam, tetapi interval kalender dan volume harus dikonfigurasi per tanaman serta divalidasi lokal. Sistem tidak menganggap jeda 2-3 hari sebagai aturan universal."
+            if jadwal["metode_tanam"] == "semai"
+            else "Tanaman ini menggunakan tanam langsung. Waktu dan jumlah aplikasi soil foundation perlu ditetapkan dalam aturan khusus tanaman; jangan menyalin jadwal pindah tanam."
+        ),
+    }
     return {
         "tanaman": {"kunci": tanaman.kunci, "nama": tanaman.nama, "jenis": tanaman.jenis},
         "jadwal": jadwal,
+        "jadwal_persiapan_jadam": jadwal_persiapan_jadam,
         "analisis_lahan": analisis_kelengkapan_lahan(data.data_lahan, data.sumber_air),
         "rencana_jadam": rencana_jadam,
         "pasokan_gudang_pusat": pasokan,
