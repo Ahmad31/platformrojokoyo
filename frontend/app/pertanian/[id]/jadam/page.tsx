@@ -87,7 +87,7 @@ export default function ManajemenJadam() {
       {rencana && <div className="card">
         <h3>Rencana JADAM otomatis untuk proyek</h3>
         <p className="muted">{rencana.proyek.tanaman} · {rencana.proyek.luas_m2} m² · mulai {rencana.proyek.tanggal_mulai}</p>
-        <p><b>Status kalibrasi:</b> {rencana.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi untuk seluruh aplikasi" : rencana.kalibrasi.status === "terkalibrasi_per_input" ? "Terkalibrasi per input/fase" : "Belum terkalibrasi"}</p>
+        <p><b>Status kalibrasi:</b> {rencana.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi untuk seluruh aplikasi" : rencana.kalibrasi.status === "terkalibrasi_per_fase" || rencana.kalibrasi.status === "terkalibrasi_per_input" ? "Terkalibrasi per input/fase" : "Belum terkalibrasi"}</p>
         <p className="muted">{rencana.kalibrasi.panduan}</p>
         <div style={{ overflowX: "auto" }}><table>
           <thead><tr><th>Input</th><th>Mode</th><th>Volume kerja</th><th>Konsentrat</th><th>Batch & bahan produksi</th><th>Waktu</th><th>Status resep</th></tr></thead>
