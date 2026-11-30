@@ -9,6 +9,77 @@ HARGA_AIR_BELI_M3 = 5_000    # Rp per m3 (air beli)
 BIAYA_AIR_SENDIRI_M3 = 400   # Rp per m3 (listrik/BBM pompa)
 CONTINGENCY = 0.10           # cadangan biaya tak terduga
 
+# Master profil input JADAM. Parameter proses yang belum tervalidasi sengaja None
+# agar sistem meminta kalibrasi lokal dan tidak mengarang resep/umur simpan.
+JADAM_MASTER = {
+    "JMS": {
+        "nama": "JADAM Microorganism Solution",
+        "fungsi": "Inokulan mikroorganisme untuk mendukung aktivitas biologis tanah/media.",
+        "kategori": "biologi",
+        "bahan_resep": [],
+        "status_resep": "perlu_validasi_lokal",
+        "proses": "Metode JADAM menggunakan leaf mold soil dan air lunak; rincian bahan dan rasio harus diisi dari SOP yang dipilih.",
+        "indikator_kesiapan": ["Tidak berbau busuk menyengat yang tidak sesuai proses", "Aktivitas/foam dan kondisi kultur dinilai sesuai SOP", "Tidak ada kontaminasi yang terlihat"],
+        "waktu_proses_hari_min": None, "waktu_proses_hari_max": None,
+        "umur_simpan_hari": None, "penyimpanan": "Catat kondisi wadah, suhu, dan tanggal; tentukan batas pakai melalui SOP dan pemeriksaan batch.",
+        "rasio_konsentrat_air": {"bagian_konsentrat": 1, "bagian_air": 20, "status": "contoh_master_perlu_validasi"},
+        "apd": "Gunakan kebersihan alat dan wadah; hindari kontaminasi silang.",
+    },
+    "JLF": {
+        "nama": "JADAM Liquid Fertilizer",
+        "fungsi": "Ekstrak/fermentasi bahan organik lokal sebagai input nutrisi.",
+        "kategori": "nutrisi",
+        "bahan_resep": [],
+        "status_resep": "perlu_validasi_lokal",
+        "proses": "Bahan, rasio air, kondisi anaerob, dan lama proses bergantung bahan baku; isi sesuai SOP yang digunakan.",
+        "indikator_kesiapan": ["Proses dan bahan tercatat", "Perubahan fisik/odor sesuai SOP bahan", "Tidak ada kontaminasi yang tidak diinginkan"],
+        "waktu_proses_hari_min": None, "waktu_proses_hari_max": None,
+        "umur_simpan_hari": None, "penyimpanan": "Catat wadah, suhu, dan kondisi; jangan menetapkan umur simpan generik.",
+        "rasio_konsentrat_air": {"bagian_konsentrat": 1, "bagian_air": 20, "status": "contoh_master_perlu_validasi"},
+        "apd": "Gunakan sarung tangan dan kebersihan kerja; hindari wadah tertutup bertekanan.",
+    },
+    "JS": {
+        "nama": "JADAM Sulfur",
+        "fungsi": "Input berbasis sulfur untuk sasaran hama/penyakit tertentu sesuai label dan SOP.",
+        "kategori": "perlindungan_kondisional",
+        "bahan_resep": [],
+        "status_resep": "perlu_validasi_dan_sop_keselamatan",
+        "proses": "Jangan membuat resep otomatis. Bahan alkali/kaustik dan proses pemanasan memerlukan SOP resmi, APD, dan pengendalian risiko.",
+        "indikator_kesiapan": ["Komposisi dan batch sesuai SOP tervalidasi", "Wadah dan label utuh", "Uji kompatibilitas dan fitotoksisitas skala kecil"],
+        "waktu_proses_hari_min": None, "waktu_proses_hari_max": None,
+        "umur_simpan_hari": None, "penyimpanan": "Ikuti SOP tervalidasi dan label keselamatan; simpan terkunci dan terpisah dari pangan/pakan.",
+        "rasio_konsentrat_air": {"bagian_konsentrat": None, "bagian_air": None, "status": "wajib_dikonfigurasi_berdasarkan_sop"},
+        "apd": "APD kimia lengkap sesuai SDS/SOP; jangan campur dengan asam atau bahan lain tanpa verifikasi.",
+    },
+    "JHS": {
+        "nama": "JADAM Herbal Solution",
+        "fungsi": "Ekstrak herbal untuk sasaran organisme pengganggu tertentu; hanya berdasarkan hasil pemantauan.",
+        "kategori": "perlindungan_kondisional",
+        "bahan_resep": [],
+        "status_resep": "perlu_validasi_lokal",
+        "proses": "Jenis tanaman, bagian tanaman, rasio bahan, ekstraksi, dan stabilitas harus dicatat per resep.",
+        "indikator_kesiapan": ["Bahan dan proses teridentifikasi", "Tidak ada kontaminasi", "Uji fitotoksisitas pada beberapa tanaman sebelum penggunaan luas"],
+        "waktu_proses_hari_min": None, "waktu_proses_hari_max": None,
+        "umur_simpan_hari": None, "penyimpanan": "Umur simpan belum ditetapkan; isi setelah uji stabilitas dan SOP penyimpanan.",
+        "rasio_konsentrat_air": {"bagian_konsentrat": None, "bagian_air": None, "status": "wajib_dikonfigurasi_berdasarkan_sop"},
+        "apd": "Sarung tangan dan pelindung mata sesuai bahan ekstrak.",
+    },
+    "JWA": {
+        "nama": "JADAM Wetting Agent",
+        "fungsi": "Bahan pembasah/penyebar untuk membantu pemerataan larutan; bukan pestisida mandiri.",
+        "kategori": "bahan_pendukung",
+        "bahan_resep": [],
+        "status_resep": "perlu_validasi_lokal",
+        "proses": "Bahan dan konsentrasi harus sesuai SOP; kompatibilitas dengan input lain diuji terpisah.",
+        "indikator_kesiapan": ["Larutan homogen sesuai SOP", "Tidak ada pemisahan/kerusakan yang tidak normal", "Uji kompatibilitas campuran"],
+        "waktu_proses_hari_min": None, "waktu_proses_hari_max": None,
+        "umur_simpan_hari": None, "penyimpanan": "Catat wadah, kondisi, dan tanggal; jangan mengasumsikan umur simpan universal.",
+        "rasio_konsentrat_air": {"bagian_konsentrat": None, "bagian_air": None, "status": "wajib_dikonfigurasi_berdasarkan_sop"},
+        "apd": "Gunakan sarung tangan dan hindari kontak mata.",
+    },
+}
+
+
 CROPS = {
     "cabai_rawit": {
         "nama": "Cabai rawit",
