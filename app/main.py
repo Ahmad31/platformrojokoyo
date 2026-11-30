@@ -1017,6 +1017,7 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
             (str(l.get("fase", "")).strip().lower(), p.tanggal_mulai + timedelta(days=int(l.get("hari", 0)))): l.get("tugas", "")
             for l in langkah_master
         }
+        checklist_updated = False
         for tugas in existing:
             fase_tugas = tugas.fase.strip().lower()
             teks_tugas = str(tugas.deskripsi or "")
@@ -1029,6 +1030,7 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
                 if teks_baru:
                     tugas.deskripsi = teks_baru
                     session.add(tugas)
+                    checklist_updated = True
 
         for tugas in existing:
             fase = tugas.fase.strip().lower()
@@ -1069,7 +1071,7 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
             ))
             next_order += 1
 
-        if to_delete or desired or any(
+        if checklist_updated or to_delete or desired or any(
             not x.selesai and (x.fase, x.deskripsi) in desired and x.tanggal != desired[(x.fase, x.deskripsi)]
             for x in existing
         ):
