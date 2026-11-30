@@ -334,6 +334,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
     kalibrasi = kalibrasi_master.get(p.nama_tanaman, {})
     volume_ha = kalibrasi.get("volume_larutan_liter_per_ha")
     volume_per_aplikasi_global = round(float(volume_ha) * ha, 2) if volume_ha is not None else None
+    kalibrasi_per_input = any(x.get("volume_larutan_liter_per_ha") is not None for x in kalibrasi.get("aplikasi", {}).values())
     daftar = []
 
     for kode, profil in profil_master.items():
@@ -454,7 +455,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
         "kalibrasi": {
             "volume_larutan_liter_per_ha": volume_ha,
             "volume_larutan_per_aplikasi_liter": volume_per_aplikasi_global,
-            "status": "terkalibrasi" if volume_ha is not None else "belum_terkalibrasi",
+            "status": "terkalibrasi" if volume_ha is not None else "terkalibrasi_per_input" if kalibrasi_per_input else "belum_terkalibrasi",
             "panduan": kalibrasi.get("metode_kalibrasi", "Kalibrasi alat dan metode aplikasi pada area ukur sebelum menghitung volume."),
         },
         "dasar_perhitungan": "Volume konsentrat dihitung dari volume larutan hasil kalibrasi × fraksi konsentrat pada rasio air. Estimasi lama per_ha di data kebutuhan tanaman tidak digunakan sebagai stok produksi.",
