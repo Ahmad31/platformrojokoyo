@@ -22,11 +22,11 @@ const Bahan = ({ judul, items }: { judul: string; items: any[] }) =>
 
 export default function Detail() {
   const { id } = useParams<{ id: string }>();
-  const [d, setD] = useState<any>(null);
+  const [d, setD] = useState<any>(null);\n  const [rencanaJadam, setRencanaJadam] = useState<any>(null);
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    api(`/proyek/${id}/analisis`).then(setD).catch((e) => setErr(e.message));
+    Promise.all([api(`/proyek/${id}/analisis`), api(`/proyek/${id}/jadam/rencana`)]).then(([analisis, rencana]) => { setD(analisis); setRencanaJadam(rencana); }).catch((e) => setErr(e.message));
   }, [id]);
 
   const a = d?.analisis;
@@ -52,6 +52,17 @@ export default function Detail() {
               <tr><td>Panen selesai</td><td>{a.jadwal.panen_selesai}</td></tr>
             </tbody></table>
           </div>
+
+          {rencanaJadam && (
+            <div className="card">
+              <h3>Rencana kebutuhan input JADAM</h3>
+              <p className="muted">Dibuat otomatis dari data master tanaman dan luas proyek. Angka merupakan estimasi awal yang perlu dikonfirmasi sebelum produksi.</p>
+              {rencanaJadam.input.length === 0 ? <p className="muted">Belum ada kebutuhan JADAM pada data master tanaman ini.</p> : <table><thead><tr><th>Input</th><th>Estimasi kebutuhan</th><th>Status</th></tr></thead><tbody>
+                {rencanaJadam.input.map((x: any, i: number) => <tr key={x.kode + i}><td><b>{x.kode}</b><div className="muted">{x.nama}</div></td><td>{x.jumlah_indikatif} {x.satuan}</td><td>{x.status_rencana === "kondisional" ? "Kondisional — berdasarkan pemantauan" : "Direncanakan"}</td></tr>)}
+              </tbody></table>}
+              <p><Link href={`/pertanian/${id}/jadam`}><b>Kelola produksi batch dan aplikasi JADAM →</b></Link></p>
+            </div>
+          )}
 
           <Bahan judul="Persiapan pupuk organik" items={a.persiapan.pupuk} />
           <Bahan judul="Persiapan pestisida organik" items={a.persiapan.pestisida} />
