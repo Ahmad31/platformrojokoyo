@@ -57,10 +57,14 @@ export default function Detail() {
           {rencanaJadam && (
             <div className="card">
               <h3>Rencana kebutuhan input JADAM</h3>
-              <p className="muted">Dibuat otomatis dari data master tanaman dan luas proyek. Angka merupakan estimasi awal yang perlu dikonfirmasi sebelum produksi.</p>
-              {rencanaJadam.input.length === 0 ? <p className="muted">Belum ada kebutuhan JADAM pada data master tanaman ini.</p> : <table><thead><tr><th>Input</th><th>Estimasi kebutuhan</th><th>Status</th></tr></thead><tbody>
-                {rencanaJadam.input.map((x: any, i: number) => <tr key={x.kode + i}><td><b>{x.kode}</b><div className="muted">{x.nama}</div></td><td>{x.jumlah_indikatif} {x.satuan}</td><td>{x.status_rencana === "kondisional" ? "Kondisional — berdasarkan pemantauan" : "Direncanakan"}</td></tr>)}
-              </tbody></table>}
+              <p className="muted">Status kalibrasi: {rencanaJadam.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi" : "Belum terkalibrasi"}. {rencanaJadam.kalibrasi.panduan}</p>
+              <table><thead><tr><th>Input</th><th>Perkiraan konsentrat</th><th>Status</th></tr></thead><tbody>
+                {rencanaJadam.input.map((x: any) => <tr key={x.kode}>
+                  <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td>
+                  <td>{x.konsentrat_per_aplikasi_liter == null ? "Belum dapat dihitung" : `${x.konsentrat_per_aplikasi_liter} L/aplikasi`}<div className="muted">{x.total_konsentrat_terjadwal_liter == null ? "Total belum dihitung" : `Total ${x.total_konsentrat_terjadwal_liter} L`}</div></td>
+                  <td>{x.status_rencana}</td>
+                </tr>)}
+              </tbody></table>
               <p><Link href={`/pertanian/${id}/jadam`}><b>Kelola produksi batch dan aplikasi JADAM →</b></Link></p>
             </div>
           )}
