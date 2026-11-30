@@ -5,83 +5,167 @@ import Link from "next/link";
 import Shell from "../../components/Shell";
 import { api } from "../../lib/api";
 
+const hariIni = () => new Date().toLocaleDateString("sv-SE");
+
 export default function Pertanian() {
   const router = useRouter();
   const [tanaman, setTanaman] = useState<any[]>([]);
   const [proyek, setProyek] = useState<any[]>([]);
-  const [f, setF] = useState({ nama: "", jenis: "", tanaman: "", luas_m2: "", sumber_air: "beli", tanggal_mulai: "" });
+  const [f, setF] = useState({
+    nama: "", jenis: "", tanaman: "", luas_m2: "", sumber_air: "milik_sendiri",
+    tanggal_mulai: hariIni(), lokasi: "", jenis_tanah: "", drainase: "",
+    ph_tanah: "", riwayat_tanaman: ""
+  });
+  const [rekomendasi, setRekomendasi] = useState<any>(null);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const muatProyek = () => api<any[]>("/proyek").then(setProyek).catch((e) => setErr(e.message));
 
   useEffect(() => {
-    api("/master/tanaman").then(setTanaman).catch((e) => setErr(e.message));
-    api("/proyek").then(setProyek).catch((e) => setErr(e.message));
+    api<any[]>("/master/tanaman").then(setTanaman).catch((e) => setErr(e.message));
+    muatProyek();
   }, []);
 
   const jenisList = Array.from(new Set(tanaman.map((t) => t.jenis)));
   const pilihan = tanaman.filter((t) => t.jenis === f.jenis);
-  const upd = (k: string) => (e: React.ChangeEvent<any>) =>
-    setF({ ...f, [k]: e.target.value, ...(k === "jenis" ? { tanaman: "" } : {}) });
+  const upd = (k: string) => (e: React.ChangeEvent<any>) => {
+    setF((old) => ({ ...old, [k]: e.target.value, ...(k === "jenis" ? { tanaman: "" } : {}) }));
+    setRekomendasi(null);
+  };
 
-  async function submit(e: React.FormEvent) {
+  const dataLahan = () => ({
+    lokasi: f.lokasi.trim() || null,
+    jenis_tanah: f.jenis_tanah || null,
+    drainase: f.drainase || null,
+    ph_tanah: f.ph_tanah.trim() ? Number(f.ph_tanah) : null,
+    riwayat_tanaman: f.riwayat_tanaman.trim() || null,
+  });
+
+  async function analisisAwal(e: React.FormEvent) {
     e.preventDefault();
-    setErr("");
+    setErr(""); setBusy(true); setRekomendasi(null);
     try {
-      const p = await api("/proyek", {
+      const hasil = await api<any>("/proyek/rekomendasi", {
+        method: "POST",
+        body: JSON.stringify({
+          nama_tanaman: f.tanaman, luas_m2: Number(f.luas_m2),
+          sumber_air: f.sumber_air, tanggal_mulai: f.tanggal_mulai || null,
+          data_lahan: dataLahan()
+        }),
+      });
+      setRekomendasi(hasil);
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function konfirmasi() {
+    setErr(""); setBusy(true);
+    try {
+      const p = await api<any>("/proyek", {
         method: "POST",
         body: JSON.stringify({
           nama: f.nama, jenis_tanaman: f.jenis, nama_tanaman: f.tanaman,
-          luas_m2: Number(f.luas_m2), sumber_air: f.sumber_air, tanggal_mulai: f.tanggal_mulai || null,
+          luas_m2: Number(f.luas_m2), sumber_air: f.sumber_air,
+          tanggal_mulai: f.tanggal_mulai || null, data_lahan: dataLahan(),
+          jadwal_dikonfirmasi: true
         }),
       });
-      if (!Number.isInteger(p?.id) || p.id <= 0) {
-        throw new Error("Backend tidak mengembalikan ID proyek berupa integer. Periksa response POST /proyek dan versi backend yang sedang berjalan.");
-      }
+      if (!Number.isInteger(p?.id) || p.id <= 0) throw new Error("Backend tidak mengembalikan ID proyek yang valid.");
       router.push(`/pertanian/${p.id}`);
-    } catch (e: any) {
-      setErr(e.message);
-    }
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
   }
 
   return (
     <Shell>
       <h2>Projek Pertanian</h2>
       <div className="card">
-        <h3>Buat projek baru</h3>
-        <form onSubmit={submit}>
+        <h3>Buat projek — rekomendasi terlebih dahulu</h3>
+        <p className="muted">Masukkan informasi dasar yang diketahui. Rojo Koyo akan menghitung jadwal awal berdasarkan data master tanaman. Tanggal semai dan pindah tanam tidak perlu diisi manual.</p>
+        <form onSubmit={analisisAwal}>
           <label>Nama projek</label><input value={f.nama} onChange={upd("nama")} required />
           <label>Jenis tanaman</label>
           <select value={f.jenis} onChange={upd("jenis")} required>
             <option value="">— pilih —</option>
             {jenisList.map((j) => <option key={j}>{j}</option>)}
           </select>
-          <label>Nama tanaman</label>
+          <label>Nama tanaman / varietas master</label>
           <select value={f.tanaman} onChange={upd("tanaman")} required disabled={!f.jenis}>
             <option value="">— pilih —</option>
             {pilihan.map((t) => <option key={t.kunci} value={t.kunci}>{t.nama}</option>)}
           </select>
-          <label>Luas lahan (m²)</label><input type="number" min="1" value={f.luas_m2} onChange={upd("luas_m2")} required />
-          <label>Ketersediaan air</label>
+          <label>Luas lahan (m²)</label><input type="number" min="1" step="any" value={f.luas_m2} onChange={upd("luas_m2")} required />
+          <label>Sumber air</label>
           <select value={f.sumber_air} onChange={upd("sumber_air")}>
-            <option value="beli">Beli</option>
-            <option value="milik_sendiri">Milik sendiri</option>
+            <option value="milik_sendiri">Sumber air sendiri</option>
+            <option value="beli">Membeli air</option>
           </select>
-          <label>Tanggal mulai (opsional)</label><input type="date" value={f.tanggal_mulai} onChange={upd("tanggal_mulai")} />
+          <label>Tanggal mulai rencana (tanggal acuan persiapan, opsional)</label>
+          <input type="date" value={f.tanggal_mulai} onChange={upd("tanggal_mulai")} />
+          <p className="muted">Jika dibiarkan kosong, sistem menggunakan tanggal hari ini. Ini bukan tanggal semai atau tanggal pindah tanam.</p>
+          <details>
+            <summary><b>Informasi lahan tambahan (opsional)</b></summary>
+            <p className="muted">Isi hanya data yang diketahui. Anda dapat melanjutkan tanpa pengukuran pH atau identifikasi jenis tanah.</p>
+            <label>Lokasi / nama area lahan</label><input value={f.lokasi} onChange={upd("lokasi")} placeholder="Contoh: Dusun..., Desa..." />
+            <label>Jenis / tekstur tanah</label>
+            <select value={f.jenis_tanah} onChange={upd("jenis_tanah")}>
+              <option value="">Belum diketahui</option><option value="berpasir">Berpasir</option><option value="lempung_berpasir">Lempung berpasir</option><option value="lempung">Lempung</option><option value="liat">Liat</option><option value="lainnya">Lainnya / campuran</option>
+            </select>
+            <label>Kondisi drainase</label>
+            <select value={f.drainase} onChange={upd("drainase")}>
+              <option value="">Belum diketahui</option><option value="cepat">Cepat mengalir</option><option value="baik">Baik</option><option value="lambat">Lambat / mudah tergenang</option>
+            </select>
+            <label>pH tanah (hanya jika sudah diukur)</label><input type="number" min="0" max="14" step="0.1" value={f.ph_tanah} onChange={upd("ph_tanah")} placeholder="Belum diukur? Kosongkan" />
+            <label>Riwayat tanaman sebelumnya</label><input value={f.riwayat_tanaman} onChange={upd("riwayat_tanaman")} placeholder="Contoh: jagung, cabai, lahan baru" />
+          </details>
           {err && <p className="err">{err}</p>}
-          <button>Buat &amp; analisis</button>
+          <button disabled={busy || !f.tanaman}>{busy ? "Menganalisis…" : "Analisis & berikan rekomendasi"}</button>
         </form>
       </div>
+
+      {rekomendasi && <div className="card">
+        <h3>Rekomendasi Rojo Koyo</h3>
+        <p><b>{rekomendasi.tanaman.nama}</b> · {f.luas_m2} m²</p>
+        <h4>Jadwal budidaya awal</h4>
+        <table><tbody>
+          <tr><td>Mulai persiapan</td><td>{rekomendasi.jadwal.tanggal_mulai_persiapan}</td></tr>
+          {rekomendasi.jadwal.tanggal_semai && <tr><td>Perkiraan semai</td><td>{rekomendasi.jadwal.tanggal_semai}</td></tr>}
+          <tr><td>{rekomendasi.jadwal.metode_tanam === "semai" ? "Perkiraan pindah tanam" : "Perkiraan tanam langsung"}</td><td><b>{rekomendasi.jadwal.tanggal_tanam}</b></td></tr>
+          <tr><td>Perkiraan panen perdana</td><td>{rekomendasi.jadwal.tanggal_panen_perdana}</td></tr>
+          <tr><td>Perkiraan panen selesai</td><td>{rekomendasi.jadwal.tanggal_panen_selesai}</td></tr>
+        </tbody></table>
+        <p className="muted">{rekomendasi.jadwal.dasar}</p>
+        <h4>Informasi lahan</h4>
+        <p>{rekomendasi.analisis_lahan.data_tersedia.join(" · ") || "Belum ada data tambahan"}</p>
+        {rekomendasi.analisis_lahan.data_opsional_belum_tersedia.length > 0 && <p className="muted">Belum tersedia (opsional): {rekomendasi.analisis_lahan.data_opsional_belum_tersedia.join(", ")}.</p>}
+        <p className="muted">{rekomendasi.analisis_lahan.catatan}</p>
+        <h4>Rencana input JADAM</h4>
+        <p className="muted">Prediksi berdasarkan aturan tanaman saat ini. Nilai yang belum dikalibrasi tidak akan ditebak.</p>
+        <div style={{ overflowX: "auto" }}><table><thead><tr><th>Input</th><th>Mode</th><th>Kebutuhan siklus</th></tr></thead><tbody>
+          {(rekomendasi.rencana_jadam?.input || []).map((x: any) => <tr key={x.kode}>
+            <td><b>{x.kode}</b></td><td>{x.mode}</td>
+            <td>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung / kondisional" : `${x.total_konsentrat_terjadwal_liter} L`}</td>
+          </tr>)}
+        </tbody></table></div>
+        <h4>Proyeksi stok gudang pusat</h4>
+        <p className="muted">Perbandingan awal ini belum mengalokasikan stok antarproyek.</p>
+        <table><tbody>{(rekomendasi.pasokan_gudang_pusat || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.kekurangan_terhitung_liter == null ? "Menunggu kalibrasi" : x.kekurangan_terhitung_liter + " L kekurangan"}</td><td>{x.status}</td></tr>)}</tbody></table>
+        <p className="muted">{rekomendasi.catatan}</p>
+        <button type="button" disabled={busy || !f.nama.trim()} onClick={konfirmasi}>{busy ? "Menyimpan…" : "Konfirmasi rencana & buat projek"}</button>
+        <button type="button" className="link" onClick={() => setRekomendasi(null)}>Kembali mengubah informasi</button>
+      </div>}
+
       <div className="card">
         <h3>Projek saya</h3>
         {proyek.length === 0 && <p className="muted">Belum ada projek.</p>}
-        <table><tbody>
-          {proyek.map((p) => (
-            <tr key={p.id}>
-              <td><Link href={`/pertanian/${p.id}`}>{p.nama}</Link></td>
-              <td>{p.nama_tanaman.replace("_", " ")}</td>
-              <td className="num">{p.luas_m2} m²</td>
-            </tr>
-          ))}
-        </tbody></table>
+        <table><tbody>{proyek.map((p) => (
+          <tr key={p.id}>
+            <td><Link href={`/pertanian/${p.id}`}>{p.nama}</Link></td>
+            <td>{p.nama_tanaman.replaceAll("_", " ")}</td>
+            <td className="num">{p.luas_m2} m²</td>
+          </tr>
+        ))}</tbody></table>
       </div>
     </Shell>
   );
