@@ -484,7 +484,7 @@ def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     return data
 
 
-@app.post("/proyek", response_model=Proyek, status_code=201)
+@app.post("/proyek", response_model=dict, status_code=201)
 def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     if not session.get(Tanaman, kunci_tanaman(data.nama_tanaman)):
         pilihan = [t.kunci for t in session.exec(select(Tanaman)).all()]
@@ -506,7 +506,17 @@ def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Sessi
         profil, kalibrasi = konfigurasi_jadam(session)
         session.add(RencanaJadam(proyek_id=proyek.id, data=buat_rencana_jadam(proyek, crop_dict(tanaman), profil, kalibrasi)))
         session.commit()
-    return proyek
+
+    # Kembalikan payload eksplisit agar kontrak API selalu menyediakan id integer.
+    return {
+        "id": int(proyek.id),
+        "nama": proyek.nama,
+        "jenis_tanaman": proyek.jenis_tanaman,
+        "nama_tanaman": proyek.nama_tanaman,
+        "luas_m2": proyek.luas_m2,
+        "sumber_air": proyek.sumber_air,
+        "tanggal_mulai": proyek.tanggal_mulai.isoformat(),
+    }
 
 
 @app.get("/proyek")
