@@ -18,7 +18,7 @@ from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from .bibit import hitung_bibit
 from .engine import analisis
-from .master_data import CROPS, PARAMS_DEFAULT, TANAM_DEFAULT
+from .master_data import CROPS, JADAM_KALIBRASI_TANAMAN, JADAM_MASTER, PARAMS_DEFAULT, TANAM_DEFAULT
 
 SECRET_KEY = os.getenv("SECRET_KEY", "ganti-ini-di-produksi")  # WAJIB diganti via env
 TOKEN_JAM = 12
@@ -303,69 +303,116 @@ def daftar_tanaman(session: Session = Depends(get_session)):
 
 
 def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
-    """Susun rencana indikatif per proyek; pestisida tetap berbasis pemantauan, bukan kalender semprot."""
+    """Hitung kebutuhan dari kalibrasi aplikasi; data yang belum tersedia ditandai, bukan ditebak."""
+    from .master_data import JADAM_KALIBRASI_TANAMAN, JADAM_MASTER
+
     ha = p.luas_m2 / 10_000
-    nama_proyek = p.nama
+    kalibrasi = JADAM_KALIBRASI_TANAMAN.get(p.nama_tanaman, {})
+    volume_ha = kalibrasi.get("volume_larutan_liter_per_ha")
+    volume_per_aplikasi = round(float(volume_ha) * ha, 2) if volume_ha is not None else None
     daftar = []
-    for item in crop.get("kebutuhan", []):
-        nama = item.get("nama", "")
-        upper = nama.upper()
-        jenis = next((k for k in ("JMS", "JLF", "JS", "JHS", "JWA") if k in upper), None)
-        if not jenis:
+
+    for kode, profil in JADAM_MASTER.items():
+        event = kalibrasi.get("aplikasi", {}).get(kode)
+        if not event:
             continue
-        pestisida = jenis in ("JS", "JHS", "JWA") or item.get("kategori") == "pestisida"
-        jumlah = round(float(item.get("per_ha", 0)) * ha, 2)
-        if pestisida:
-            tahap = "Sesuai hasil pengamatan; tidak dijadwalkan otomatis"
-            status_rencana = "kondisional"
-            tanggal_target = None
-            instruksi = "Siapkan hanya bila hasil pemantauan menunjukkan sasaran yang relevan. Identifikasi penyebab, uji area kecil, dan ikuti dosis tervalidasi."
+
+        mode = event.get("mode", "terjadwal")
+        kondisional = mode == "berdasarkan_pengamatan"
+        pendamping = mode == "pendamping_aplikasi"
+        first_day = int(event.get("hari_pertama", 0))
+        interval = int(event.get("ulang_hari", 0))
+        last_day = int(event.get("hari_terakhir", first_day))
+        if kondisional or pendamping:
+            jumlah_aplikasi = None
+        elif interval > 0 and last_day >= first_day:
+            jumlah_aplikasi = ((last_day - first_day) // interval) + 1
         else:
-            tahap = "Persiapan awal dan pemeliharaan sesuai kebutuhan tanaman"
-            status_rencana = "direncanakan"
-            tanggal_target = p.tanggal_mulai.isoformat()
-            instruksi = "Volume adalah estimasi awal dari data master per hektare; validasi dosis, konsentrasi, dan kebutuhan aktual sebelum produksi."
-        langkah_terkait = []
-        for langkah in crop.get("langkah", []):
-            teks = (langkah.get("fase", "") + " " + langkah.get("tugas", "")).upper()
-            if jenis in teks or (jenis == "JWA" and "JWA" in teks):
-                hari = int(langkah.get("hari", 0))
-                langkah_terkait.append({
-                    "hari_ke": hari,
-                    "tanggal": (p.tanggal_mulai + timedelta(days=hari)).isoformat(),
-                    "fase": langkah.get("fase", ""),
-                    "tugas": langkah.get("tugas", ""),
-                    "ulang_hari": int(langkah.get("ulang_hari", 0)),
-                    "sampai_hari": int(langkah.get("sampai_hari", 0)),
-                })
+            jumlah_aplikasi = 1
+
+        rasio = profil.get("rasio_konsentrat_air") or {}
+        bagian_konsentrat = rasio.get("bagian_konsentrat")
+        bagian_air = rasio.get("bagian_air")
+        rasio_valid = bagian_konsentrat is not None and bagian_air is not None
+        fraksi_konsentrat = (
+            float(bagian_konsentrat) / (float(bagian_konsentrat) + float(bagian_air))
+            if rasio_valid and float(bagian_konsentrat) + float(bagian_air) > 0 else None
+        )
+        konsentrat_per_aplikasi = (
+            round(volume_per_aplikasi * fraksi_konsentrat, 2)
+            if volume_per_aplikasi is not None and fraksi_konsentrat is not None and not kondisional and not pendamping
+            else None
+        )
+        total_konsentrat = (
+            round(konsentrat_per_aplikasi * jumlah_aplikasi, 2)
+            if konsentrat_per_aplikasi is not None and jumlah_aplikasi is not None else None
+        )
+
+        tanggal_penggunaan = p.tanggal_mulai + timedelta(days=first_day)
+        lead_time = profil.get("waktu_proses_hari_min")
+        tanggal_produksi = (
+            tanggal_penggunaan - timedelta(days=int(lead_time))
+            if lead_time is not None and not kondisional and not pendamping else None
+        )
+        if kondisional:
+            status = "kondisional"
+            instruksi = "Tidak dijadwalkan otomatis. Catat organisme/gejala, tingkat serangan, dan keputusan setelah pemantauan; uji skala kecil sebelum aplikasi luas."
+        elif pendamping:
+            status = "pendamping_kondisional"
+            instruksi = "Hanya dihitung saat larutan semprot pasangan benar-benar digunakan; bukan input mandiri."
+        else:
+            status = "direncanakan_belum_terkalibrasi"
+            instruksi = "Jadwal berasal dari data master tanaman. Kuantitas belum final sampai volume aplikasi per hektare dan SOP pengenceran divalidasi."
+
         daftar.append({
-            "kode": jenis, "nama": nama, "kategori": item.get("kategori"),
-            "jumlah_indikatif": jumlah, "satuan": item.get("satuan", "liter"),
-            "status_rencana": status_rencana, "tanggal_target_produksi": (
-                (p.tanggal_mulai + timedelta(days=langkah_terkait[0]["hari_ke"] - int(item["lead_time_produksi_hari"]))).isoformat()
-                if langkah_terkait and item.get("lead_time_produksi_hari") is not None and not pestisida else None
-            ),
-            "tahap_penggunaan": tahap, "catatan_master": item.get("catatan", ""),
-            "instruksi": instruksi, "jadwal_penggunaan_master": langkah_terkait,
-            "tanggal_penggunaan_pertama": langkah_terkait[0]["tanggal"] if langkah_terkait else None,
-            "lead_time_produksi_hari": item.get("lead_time_produksi_hari"),
-            "tanggal_mulai_produksi": (
-                (p.tanggal_mulai + timedelta(days=langkah_terkait[0]["hari_ke"] - int(item["lead_time_produksi_hari"]))).isoformat()
-                if langkah_terkait and item.get("lead_time_produksi_hari") is not None else None
-            ),
+            "kode": kode,
+            "nama": profil["nama"],
+            "fungsi": profil["fungsi"],
+            "kategori": profil["kategori"],
+            "mode": mode,
+            "status_rencana": status,
+            "luas_ha": round(ha, 6),
+            "jumlah_aplikasi_terjadwal": jumlah_aplikasi,
+            "hari_penggunaan_pertama": first_day,
+            "tanggal_penggunaan_pertama": tanggal_penggunaan.isoformat(),
+            "interval_hari": interval or None,
+            "hari_penggunaan_terakhir": last_day,
+            "tanggal_mulai_produksi": tanggal_produksi.isoformat() if tanggal_produksi else None,
+            "lead_time_proses_hari": lead_time,
+            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
+            "rasio_konsentrat_air": rasio,
+            "konsentrat_per_aplikasi_liter": konsentrat_per_aplikasi,
+            "total_konsentrat_terjadwal_liter": total_konsentrat,
+            "estimasi_total_larutan_liter": round(volume_per_aplikasi * jumlah_aplikasi, 2) if volume_per_aplikasi is not None and jumlah_aplikasi is not None else None,
+            "bahan_resep": profil.get("bahan_resep", []),
+            "status_resep": profil.get("status_resep"),
+            "waktu_proses_hari_min": profil.get("waktu_proses_hari_min"),
+            "waktu_proses_hari_max": profil.get("waktu_proses_hari_max"),
+            "umur_simpan_hari": profil.get("umur_simpan_hari"),
+            "indikator_kesiapan": profil.get("indikator_kesiapan", []),
+            "penyimpanan": profil.get("penyimpanan"),
+            "apd": profil.get("apd"),
+            "instruksi": instruksi,
         })
+
     return {
-        "proyek": {"nama": nama_proyek, "luas_m2": p.luas_m2, "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
-        "dasar_perhitungan": "Skala luas = luas proyek / 10.000 m². Angka dari master tanaman adalah estimasi awal, bukan dosis baku atau instruksi aplikasi.",
+        "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
+        "kalibrasi": {
+            "volume_larutan_liter_per_ha": volume_ha,
+            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
+            "status": "terkalibrasi" if volume_ha is not None else "belum_terkalibrasi",
+            "panduan": kalibrasi.get("metode_kalibrasi", "Kalibrasi alat dan metode aplikasi pada area ukur sebelum menghitung volume."),
+        },
+        "dasar_perhitungan": "Volume konsentrat dihitung dari volume larutan hasil kalibrasi × fraksi konsentrat pada rasio air. Estimasi lama per_ha di data kebutuhan tanaman tidak digunakan sebagai stok produksi.",
         "input": daftar,
-        "aturan": [
-            "JMS/JLF direncanakan untuk kebutuhan budidaya; waktu mulai produksi harus disesuaikan dengan proses, suhu, dan pemeriksaan batch.",
-            "JS/JHS/JWA bersifat kondisional dan tidak dibuat sebagai jadwal semprot rutin.",
-            "JWA adalah bahan pembasah/pendukung aplikasi, bukan pestisida mandiri.",
-            "Simpan batas pakai hanya setelah mempertimbangkan jenis input, proses, kondisi simpan, dan pemeriksaan mutu.",
+        "peringatan": [
+            "Perhitungan kuantitas final memerlukan kalibrasi volume larutan per hektare dan SOP rasio pengenceran.",
+            "Parameter None berarti belum tersedia/tervalidasi; sistem tidak mengasumsikan angka.",
+            "JS dan JHS hanya berdasarkan pengamatan. JWA hanya dihitung sebagai pendamping bila aplikasi campuran dilakukan.",
+            "Tanggal produksi hanya dihitung bila lead time proses sudah divalidasi pada profil input.",
+            "Tanggal siap dan batas pakai batch tetap harus ditetapkan melalui pemeriksaan aktual dan SOP penyimpanan.",
         ],
     }
-
 
 def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     row = session.get(RencanaJadam, p.id)
