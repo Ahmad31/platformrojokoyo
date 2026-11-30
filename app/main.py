@@ -440,11 +440,15 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
 
 def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     row = session.get(RencanaJadam, p.id)
-    if row:
+    if row and "kalibrasi" in row.data and "peringatan" in row.data:
         return row.data
     profil, kalibrasi = konfigurasi_jadam(session)
     data = buat_rencana_jadam(p, crop, profil, kalibrasi)
-    session.add(RencanaJadam(proyek_id=p.id, data=data))
+    if row:
+        row.data = data
+    else:
+        row = RencanaJadam(proyek_id=p.id, data=data)
+    session.add(row)
     session.commit()
     return data
 
