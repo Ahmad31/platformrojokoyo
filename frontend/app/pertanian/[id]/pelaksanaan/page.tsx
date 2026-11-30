@@ -1,0 +1,185 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import Shell from "../../../../components/Shell";
+import { api, rp } from "../../../../lib/api";
+
+const KAT = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"];
+const hariIni = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, zona waktu lokal
+
+export default function Pelaksanaan() {
+  const { id } = useParams<{ id: string }>();
+  const [r, setR] = useState<any>(null);
+  const [jurnal, setJurnal] = useState<any[]>([]);
+  const [biaya, setBiaya] = useState<any[]>([]);
+  const [panenList, setPanenList] = useState<any[]>([]);
+  const [pn, setPn] = useState({ tanggal: hariIni(), jenis: "utama", jumlah_kg: "", terjual_kg: "", harga_per_kg: "", catatan: "" });
+  const [err, setErr] = useState("");
+  const [semua, setSemua] = useState(false);
+  const [j, setJ] = useState({ tanggal: hariIni(), catatan: "" });
+  const [b, setB] = useState({ tanggal: hariIni(), kategori: "input_jadam", keterangan: "", jumlah: "" });
+
+  const muat = useCallback(async () => {
+    try {
+      setR(await api(`/proyek/${id}/ringkasan`)); // berurutan: ringkasan membuat checklist saat pertama kali
+      const [jr, bi, pa] = await Promise.all([api(`/proyek/${id}/jurnal`), api(`/proyek/${id}/biaya`), api(`/proyek/${id}/panen`)]);
+      setJurnal(jr); setBiaya(bi); setPanenList(pa);
+    } catch (e: any) { setErr(e.message); }
+  }, [id]);
+  useEffect(() => { muat(); }, [muat]);
+
+  const aksi = async (fn: () => Promise<any>) => {
+    setErr("");
+    try { await fn(); await muat(); } catch (e: any) { setErr(e.message); }
+  };
+  const centang = (t: any) => aksi(() => api(`/tugas/${t.id}`, { method: "PATCH", body: JSON.stringify({ selesai: !t.selesai }) }));
+  const hapus = (jenis: string, itemId: number) => aksi(() => api(`/${jenis}/${itemId}`, { method: "DELETE" }));
+  const tambahJurnal = (e: React.FormEvent) => {
+    e.preventDefault();
+    aksi(async () => { await api(`/proyek/${id}/jurnal`, { method: "POST", body: JSON.stringify(j) }); setJ({ ...j, catatan: "" }); });
+  };
+  const tambahBiaya = (e: React.FormEvent) => {
+    e.preventDefault();
+    aksi(async () => {
+      await api(`/proyek/${id}/biaya`, { method: "POST", body: JSON.stringify({ ...b, jumlah: Number(b.jumlah) }) });
+      setB({ ...b, keterangan: "", jumlah: "" });
+    });
+  };
+
+  const tambahPanen = (e: React.FormEvent) => {
+    e.preventDefault();
+    aksi(async () => {
+      await api(`/proyek/${id}/panen`, { method: "POST", body: JSON.stringify({
+        ...pn, jumlah_kg: Number(pn.jumlah_kg), terjual_kg: Number(pn.terjual_kg), harga_per_kg: Number(pn.harga_per_kg) }) });
+      setPn({ ...pn, jumlah_kg: "", terjual_kg: "", catatan: "" });
+    });
+  };
+
+  const h = hariIni();
+  const batas = new Date(Date.now() + 14 * 864e5).toLocaleDateString("sv-SE");
+  const panen = (t: any) => /panen/i.test(t.fase);
+  const tampil = (r?.tugas ?? []).filter((t: any) => semua || t.tanggal <= batas || panen(t));
+  return (
+    <Shell>
+      <Link href={`/pertanian/${id}`}>← Hasil analisis</Link> · <Link href={`/pertanian/${id}/laporan`}><b>Laporan laba-rugi →</b></Link>
+      <h2>Pelaksanaan projek</h2>
+      <p><button className="link" style={{ color: "#2f6b3a" }} onClick={() =>
+        confirm("Buat ulang semua tugas dari data master terbaru? Centang yang sudah ada akan hilang.") &&
+        aksi(() => api(`/proyek/${id}/jadwal/reset`, { method: "POST" }))}>↻ Buat ulang jadwal dari data master</button></p>
+      {err && <p className="err">{err}</p>}
+      {!r ? <p className="muted">Memuat…</p> : (
+        <>
+          <div className="card">
+            <h3>Ringkasan</h3>
+            <div style={{ background: "#e4e8dc", borderRadius: 6, height: 12 }}>
+              <div style={{ width: `${r.progress.persen}%`, background: "#2f6b3a", height: 12, borderRadius: 6 }} />
+            </div>
+            <p>{r.progress.selesai} dari {r.progress.total} tugas selesai ({r.progress.persen}%)</p>
+            {r.terlambat > 0 && <p className="err">⚠ {r.terlambat} tugas terlambat</p>}
+            {r.hari_ini > 0 && <p><b>📌 {r.hari_ini} tugas dijadwalkan hari ini</b></p>}
+            <table><tbody>
+              <tr><td>Biaya estimasi</td><td className="num">{r.biaya.estimasi == null ? "-" : rp(r.biaya.estimasi)}</td></tr>
+              <tr><td>Biaya aktual</td><td className="num">{rp(r.biaya.aktual)}</td></tr>
+              <tr><td><b>Sisa anggaran</b></td>
+                <td className="num" style={{ color: (r.biaya.selisih ?? 0) < 0 ? "#b00020" : "inherit" }}>
+                  <b>{r.biaya.selisih == null ? "-" : rp(r.biaya.selisih)}</b></td></tr>
+            </tbody></table>
+          </div>
+
+          <div className="card">
+            <h3>Checklist tugas</h3>
+            <p className="muted">Menampilkan tugas sampai 14 hari ke depan dan semua tugas panen.{" "}
+              <button className="link" style={{ color: "#2f6b3a" }} onClick={() => setSemua(!semua)}>
+                {semua ? "Ringkas" : `Tampilkan semua (${r.tugas.length})`}</button></p>
+            <table><tbody>
+              {tampil.map((t: any) => {
+                const telat = !t.selesai && t.tanggal < h;
+                const hari = !t.selesai && t.tanggal === h;
+                return (
+                  <tr key={t.id} style={{ background: hari ? "#eef6e8" : undefined }}>
+                    <td style={{ width: 30 }}><input type="checkbox" checked={t.selesai} onChange={() => centang(t)} style={{ width: "auto" }} /></td>
+                    <td style={{ whiteSpace: "nowrap", color: telat ? "#b00020" : undefined }}>{t.tanggal}</td>
+                    <td style={{ textDecoration: t.selesai ? "line-through" : undefined, opacity: t.selesai ? 0.6 : 1 }}>
+                      <b>{panen(t) ? "🌾 " : ""}{t.fase}</b>{telat && <span className="err"> (terlambat)</span>}{hari && " (hari ini)"}
+                      <div className="muted">{t.deskripsi}</div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody></table>
+          </div>
+
+          <div className="card">
+            <h3>Jurnal harian</h3>
+            <form onSubmit={tambahJurnal}>
+              <label>Tanggal</label><input type="date" value={j.tanggal} onChange={(e) => setJ({ ...j, tanggal: e.target.value })} required />
+              <label>Catatan (cuaca, kondisi tanaman, hama, dll.)</label>
+              <textarea rows={3} value={j.catatan} onChange={(e) => setJ({ ...j, catatan: e.target.value })} required style={{ width: "100%", font: "inherit" }} />
+              <button>Tambah catatan</button>
+            </form>
+            <table><tbody>
+              {jurnal.map((x) => (
+                <tr key={x.id}><td style={{ whiteSpace: "nowrap" }}>{x.tanggal}</td><td>{x.catatan}</td>
+                  <td className="num"><button className="link" style={{ color: "#b00020" }} onClick={() => hapus("jurnal", x.id)}>Hapus</button></td></tr>
+              ))}
+            </tbody></table>
+          </div>
+
+          <div className="card">
+            <h3>Catatan panen &amp; penjualan</h3>
+            <form onSubmit={tambahPanen}>
+              <label>Tanggal</label><input type="date" value={pn.tanggal} onChange={(e) => setPn({ ...pn, tanggal: e.target.value })} required />
+              <label>Jenis</label>
+              <select value={pn.jenis} onChange={(e) => setPn({ ...pn, jenis: e.target.value })}>
+                <option value="utama">Hasil utama (tanaman)</option>
+                <option value="limbah">Olahan limbah (kompos, pakan, dll.)</option>
+              </select>
+              <label>Jumlah dihasilkan (kg)</label>
+              <input type="number" step="any" min="0.1" value={pn.jumlah_kg} onChange={(e) => setPn({ ...pn, jumlah_kg: e.target.value })} required />
+              <label>Jumlah terjual (kg)</label>
+              <input type="number" step="any" min="0" value={pn.terjual_kg} onChange={(e) => setPn({ ...pn, terjual_kg: e.target.value })} required />
+              <label>Harga jual (Rp/kg)</label>
+              <input type="number" step="any" min="0" value={pn.harga_per_kg} onChange={(e) => setPn({ ...pn, harga_per_kg: e.target.value })} required />
+              <label>Catatan (pembeli, kualitas)</label>
+              <input value={pn.catatan} onChange={(e) => setPn({ ...pn, catatan: e.target.value })} />
+              <button>Tambah catatan panen</button>
+            </form>
+            <table><tbody>
+              {panenList.map((x) => (
+                <tr key={x.id}>
+                  <td style={{ whiteSpace: "nowrap" }}>{x.tanggal}</td>
+                  <td>{x.jenis === "utama" ? "Hasil utama" : "Olahan limbah"}
+                    <div className="muted">{x.jumlah_kg} kg dihasilkan · {x.terjual_kg} kg terjual × {rp(x.harga_per_kg)}{x.catatan && ` · ${x.catatan}`}</div></td>
+                  <td className="num">{rp(x.terjual_kg * x.harga_per_kg)}</td>
+                  <td className="num"><button className="link" style={{ color: "#b00020" }} onClick={() => hapus("panen", x.id)}>Hapus</button></td>
+                </tr>
+              ))}
+            </tbody></table>
+          </div>
+
+          <div className="card">
+            <h3>Biaya aktual</h3>
+            <form onSubmit={tambahBiaya}>
+              <label>Tanggal</label><input type="date" value={b.tanggal} onChange={(e) => setB({ ...b, tanggal: e.target.value })} required />
+              <label>Kategori</label>
+              <select value={b.kategori} onChange={(e) => setB({ ...b, kategori: e.target.value })}>
+                {KAT.map((k) => <option key={k}>{k}</option>)}
+              </select>
+              <label>Keterangan</label><input value={b.keterangan} onChange={(e) => setB({ ...b, keterangan: e.target.value })} />
+              <label>Jumlah (Rp)</label><input type="number" min="1" value={b.jumlah} onChange={(e) => setB({ ...b, jumlah: e.target.value })} required />
+              <button>Tambah biaya</button>
+            </form>
+            <table><tbody>
+              {biaya.map((x) => (
+                <tr key={x.id}><td style={{ whiteSpace: "nowrap" }}>{x.tanggal}</td><td>{x.kategori}<div className="muted">{x.keterangan}</div></td>
+                  <td className="num">{rp(x.jumlah)}</td>
+                  <td className="num"><button className="link" style={{ color: "#b00020" }} onClick={() => hapus("biaya", x.id)}>Hapus</button></td></tr>
+              ))}
+            </tbody></table>
+          </div>
+        </>
+      )}
+    </Shell>
+  );
+}

@@ -1,0 +1,1050 @@
+import asyncio
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal, Optional
+from zoneinfo import ZoneInfo
+
+import bcrypt
+import httpx
+import jwt
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from sqlalchemy import JSON, BigInteger, Column, UniqueConstraint
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import Field, Session, SQLModel, create_engine, select
+
+from .bibit import hitung_bibit
+from .engine import analisis
+from .master_data import CROPS, PARAMS_DEFAULT, TANAM_DEFAULT
+
+SECRET_KEY = os.getenv("SECRET_KEY", "ganti-ini-di-produksi")  # WAJIB diganti via env
+TOKEN_JAM = 12
+# Admin = email yang terdaftar di env ADMIN_EMAILS (pisahkan dengan koma)
+ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
+DB_URL = os.getenv("DATABASE_URL", "sqlite:///platformrojokoyo.db")
+
+engine = create_engine(DB_URL, connect_args={"check_same_thread": False} if DB_URL.startswith("sqlite") else {})
+oauth2 = OAuth2PasswordBearer(tokenUrl="auth/login")
+
+
+# ---------- Model database ----------
+class User(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    email: str = Field(index=True, unique=True)
+    nama: str
+    password_hash: str
+
+
+class Proyek(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    nama: str
+    jenis_tanaman: str
+    nama_tanaman: str
+    luas_m2: float
+    sumber_air: str
+    tanggal_mulai: date
+    dibuat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class Tanaman(SQLModel, table=True):
+    """Data master tanaman. Field sisanya disimpan fleksibel sebagai JSON."""
+    kunci: str = Field(primary_key=True)
+    nama: str
+    jenis: str
+    data: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+class Parameter(SQLModel, table=True):
+    kunci: str = Field(primary_key=True)
+    nilai: float
+    keterangan: str = ""
+
+
+# ---------- Skema request/response ----------
+class RegisterIn(SQLModel):
+    email: str
+    nama: str
+    password: str = Field(min_length=8, max_length=72)
+
+
+class UserOut(SQLModel):
+    id: int
+    email: str
+    nama: str
+    is_admin: bool = False
+
+
+class ProyekIn(SQLModel):
+    nama: str = Field(min_length=1)
+    jenis_tanaman: str
+    nama_tanaman: str
+    luas_m2: float = Field(gt=0)
+    sumber_air: Literal["beli", "milik_sendiri"]
+    tanggal_mulai: Optional[date] = None
+
+
+# ---------- Util ----------
+def get_session():
+    with Session(engine) as session:
+        yield session
+
+
+def kunci_tanaman(nama: str) -> str:
+    return nama.strip().lower().replace(" ", "_")
+
+
+def buat_token(user_id: int) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(hours=TOKEN_JAM)
+    return jwt.encode({"sub": str(user_id), "exp": exp}, SECRET_KEY, algorithm="HS256")
+
+
+def user_aktif(token: str = Depends(oauth2), session: Session = Depends(get_session)) -> User:
+    try:
+        uid = int(jwt.decode(token, SECRET_KEY, algorithms=["HS256"])["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(401, "Token tidak valid atau kedaluwarsa")
+    user = session.get(User, uid)
+    if not user:
+        raise HTTPException(401, "User tidak ditemukan")
+    return user
+
+
+def proyek_milik(session: Session, user: User, proyek_id: int) -> Proyek:
+    p = session.get(Proyek, proyek_id)
+    if not p or p.user_id != user.id:
+        raise HTTPException(404, "Projek tidak ditemukan")
+    return p
+
+
+class Kebutuhan(SQLModel):
+    kategori: Literal["pupuk", "pestisida", "lahan"]
+    nama: str
+    per_ha: float = Field(ge=0)
+    satuan: str
+    catatan: str = ""
+
+
+class Langkah(SQLModel):
+    hari: int = Field(ge=0)
+    fase: str
+    tugas: str
+    ulang_hari: int = Field(default=0, ge=0)   # 0 = tidak berulang
+    sampai_hari: int = Field(default=0, ge=0)  # hari terakhir pengulangan (dari tanggal mulai)
+
+
+class Limbah(SQLModel):
+    limbah: str
+    pengolahan: str
+    nilai_per_ha: float = Field(default=0, ge=0)
+
+
+class Tanam(SQLModel):
+    metode: Literal["semai", "tebar_langsung"]
+    lebar_bedeng_cm: float = Field(gt=0)
+    lebar_parit_cm: float = Field(ge=0)
+    jarak_dalam_baris_cm: float = Field(gt=0)
+    jarak_antar_baris_cm: float = Field(gt=0)
+    tepi_bedeng_cm: float = Field(default=10, ge=0)
+    persen_tepi_lahan: float = Field(default=5, ge=0, lt=100)
+    jalur_ujung_m: float = Field(default=1, ge=0)
+    tanaman_per_titik: int = Field(default=1, ge=1)
+    cadangan_persen: float = Field(default=10, ge=0)
+    persen_hidup_semai: float = Field(default=90, gt=0, le=100)
+    daya_kecambah_persen: float = Field(default=85, gt=0, le=100)
+    biji_per_gram: float = Field(gt=0)
+    sel_per_tray: int = Field(default=105, ge=1)
+    tinggi_bedeng_cm: float = Field(default=30, gt=0)
+    elastisitas_hasil: float = Field(default=0.6, gt=0, le=1)  # hasil/ha ~ populasi^elastisitas
+
+
+class TanamanIn(SQLModel):
+    kunci: str = ""
+    nama: str = Field(min_length=1)
+    jenis: str = Field(min_length=1)
+    hari_persiapan: int = Field(ge=0)
+    hari_ke_panen: int = Field(gt=0)
+    durasi_panen: int = Field(ge=0)
+    hasil_kg_per_ha: float = Field(gt=0)
+    harga_kg: float = Field(gt=0)
+    air_m3_per_ha: float = Field(ge=0)
+    hok_per_ha: float = Field(ge=0)
+    biaya_benih_per_ha: float = Field(ge=0)
+    biaya_input_per_ha: float = Field(ge=0)
+    kebutuhan: list[Kebutuhan]
+    langkah: list[Langkah]
+    limbah: list[Limbah]
+    pasca_panen: list[str]
+    tanam: Optional[Tanam] = None
+    susut_persen: float = Field(default=0, ge=0, lt=100)
+    biaya_pascapanen_per_kg: float = Field(default=0, ge=0)
+
+
+def langkah_dict(c: dict) -> list:
+    """Ubah tuple langkah master_data (3 atau 5 elemen) menjadi dict."""
+    out = []
+    for x in c["langkah"]:
+        d = {"hari": x[0], "fase": x[1], "tugas": x[2], "ulang_hari": 0, "sampai_hari": 0}
+        if len(x) > 3:
+            d["ulang_hari"], d["sampai_hari"] = x[3], x[4]
+        out.append(d)
+    return out
+
+
+def seed_data():
+    """Isi database dari master_data.py hanya jika masih kosong."""
+    with Session(engine) as s:
+        if not s.exec(select(Tanaman)).first():
+            for kunci, c in CROPS.items():
+                d = {k: v for k, v in c.items() if k not in ("nama", "jenis")}
+                d["langkah"] = langkah_dict(c)
+                s.add(Tanaman(kunci=kunci, nama=c["nama"], jenis=c["jenis"], data=d))
+        for kunci, c in CROPS.items():  # upgrade data lama yang belum punya jadwal berulang
+            t = s.get(Tanaman, kunci)
+            if t and not any("ulang_hari" in l for l in t.data.get("langkah", [])):
+                t.data = {**t.data, "langkah": langkah_dict(c)}
+                s.add(t)
+            if t and "tanam" not in t.data:  # upgrade: parameter tanam & bibit
+                t.data = {**t.data, "tanam": c["tanam"]}
+                s.add(t)
+            if t and "susut_persen" not in t.data:  # upgrade: susut & biaya pascapanen
+                t.data = {**t.data, "susut_persen": c.get("susut_persen", 0), "biaya_pascapanen_per_kg": c.get("biaya_pascapanen_per_kg", 0)}
+                s.add(t)
+            if t and "elastisitas_hasil" not in (t.data.get("tanam") or {}):
+                t.data = {**t.data, "tanam": {**t.data["tanam"], "elastisitas_hasil": 0.6}}
+                s.add(t)
+        for k, (v, ket) in PARAMS_DEFAULT.items():
+            if not s.get(Parameter, k):
+                s.add(Parameter(kunci=k, nilai=v, keterangan=ket))
+        s.commit()
+
+
+def data_tanaman(data: TanamanIn, lama: Optional[dict] = None) -> dict:
+    d = data.model_dump(exclude={"kunci", "nama", "jenis"})
+    if d.get("tanam") is None:  # form lama tanpa parameter tanam: pertahankan yang ada
+        d["tanam"] = (lama or {}).get("tanam") or TANAM_DEFAULT
+    return d
+
+
+def crop_dict(t: Tanaman) -> dict:
+    return {**t.data, "nama": t.nama, "jenis": t.jenis}
+
+
+def tanaman_out(t: Tanaman) -> dict:
+    return {"kunci": t.kunci, **crop_dict(t)}
+
+
+def params_dict(session: Session) -> dict:
+    return {p.kunci: p.nilai for p in session.exec(select(Parameter)).all()}
+
+
+def admin_aktif(user: User = Depends(user_aktif)) -> User:
+    if user.email not in ADMIN_EMAILS:
+        raise HTTPException(403, "Hanya admin (atur env ADMIN_EMAILS di server)")
+    return user
+
+
+# ---------- Aplikasi ----------
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    SQLModel.metadata.create_all(engine)
+    seed_data()
+    tasks = []
+    if TELEGRAM_TOKEN:  # bot hanya aktif jika token diatur
+        tasks = [asyncio.create_task(telegram_poll()), asyncio.create_task(penjadwal())]
+    yield
+    for t in tasks:
+        t.cancel()
+
+
+app = FastAPI(title="Platform Rojokoyo API", version="0.1.0", lifespan=lifespan)
+
+
+@app.post("/auth/register", response_model=UserOut, status_code=201)
+def register(data: RegisterIn, session: Session = Depends(get_session)):
+    email = data.email.strip().lower()
+    if session.exec(select(User).where(User.email == email)).first():
+        raise HTTPException(409, "Email sudah terdaftar")
+    hashed = bcrypt.hashpw(data.password.encode(), bcrypt.gensalt()).decode()
+    user = User(email=email, nama=data.nama.strip(), password_hash=hashed)
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+@app.post("/auth/login")
+def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(get_session)):
+    user = session.exec(select(User).where(User.email == form.username.strip().lower())).first()
+    if not user or not bcrypt.checkpw(form.password.encode(), user.password_hash.encode()):
+        raise HTTPException(401, "Email atau password salah")
+    return {"access_token": buat_token(user.id), "token_type": "bearer"}
+
+
+@app.get("/auth/me", response_model=UserOut)
+def me(user: User = Depends(user_aktif)):
+    return UserOut(id=user.id, email=user.email, nama=user.nama, is_admin=user.email in ADMIN_EMAILS)
+
+
+@app.get("/master/tanaman")
+def daftar_tanaman(session: Session = Depends(get_session)):
+    return [{"kunci": t.kunci, "nama": t.nama, "jenis": t.jenis} for t in session.exec(select(Tanaman)).all()]
+
+
+@app.post("/proyek", response_model=Proyek, status_code=201)
+def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    if not session.get(Tanaman, kunci_tanaman(data.nama_tanaman)):
+        pilihan = [t.kunci for t in session.exec(select(Tanaman)).all()]
+        raise HTTPException(400, f"Tanaman belum tersedia. Pilihan: {pilihan}")
+    proyek = Proyek(
+        user_id=user.id,
+        nama=data.nama,
+        jenis_tanaman=data.jenis_tanaman,
+        nama_tanaman=kunci_tanaman(data.nama_tanaman),
+        luas_m2=data.luas_m2,
+        sumber_air=data.sumber_air,
+        tanggal_mulai=data.tanggal_mulai or date.today(),
+    )
+    session.add(proyek)
+    session.commit()
+    session.refresh(proyek)
+    return proyek
+
+
+@app.get("/proyek")
+def daftar_proyek(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    return session.exec(select(Proyek).where(Proyek.user_id == user.id)).all()
+
+
+@app.get("/proyek/{proyek_id}/analisis")
+def analisis_proyek(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    t = session.get(Tanaman, p.nama_tanaman)
+    if not t:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    return {"proyek": p, "analisis": hitung_estimasi(session, p, t)}
+
+
+# ---------- Admin ----------
+@app.get("/admin/parameter")
+def admin_parameter(_: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    return session.exec(select(Parameter)).all()
+
+
+@app.put("/admin/parameter")
+def admin_ubah_parameter(data: dict[str, float], _: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    for k, v in data.items():
+        p = session.get(Parameter, k)
+        if not p:
+            raise HTTPException(400, f"Parameter tidak dikenal: {k}")
+        if v < 0:
+            raise HTTPException(400, f"Nilai {k} tidak boleh negatif")
+        p.nilai = v
+        session.add(p)
+    session.commit()
+    return {"ok": True}
+
+
+@app.get("/admin/tanaman")
+def admin_daftar_tanaman(_: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    return [tanaman_out(t) for t in session.exec(select(Tanaman)).all()]
+
+
+@app.post("/admin/tanaman", status_code=201)
+def admin_buat_tanaman(data: TanamanIn, _: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    kunci = kunci_tanaman(data.kunci)
+    if not kunci or not kunci.replace("_", "").isalnum():
+        raise HTTPException(400, "Kunci wajib diisi (huruf/angka/spasi, mis. 'cabai rawit')")
+    if session.get(Tanaman, kunci):
+        raise HTTPException(409, "Kunci tanaman sudah ada")
+    t = Tanaman(kunci=kunci, nama=data.nama, jenis=data.jenis,
+                data=data_tanaman(data))
+    session.add(t)
+    session.commit()
+    return tanaman_out(t)
+
+
+@app.put("/admin/tanaman/{kunci}")
+def admin_ubah_tanaman(kunci: str, data: TanamanIn, _: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    t = session.get(Tanaman, kunci)
+    if not t:
+        raise HTTPException(404, "Tanaman tidak ditemukan")
+    t.nama, t.jenis = data.nama, data.jenis
+    t.data = data_tanaman(data, t.data)
+    session.add(t)
+    session.commit()
+    return tanaman_out(t)
+
+
+@app.delete("/admin/tanaman/{kunci}")
+def admin_hapus_tanaman(kunci: str, _: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    t = session.get(Tanaman, kunci)
+    if not t:
+        raise HTTPException(404, "Tanaman tidak ditemukan")
+    if session.exec(select(Proyek).where(Proyek.nama_tanaman == kunci)).first():
+        raise HTTPException(409, "Tanaman dipakai oleh projek, tidak bisa dihapus")
+    session.delete(t)
+    session.commit()
+    return {"ok": True}
+
+
+# ---------- Tahap 4: Pelaksanaan projek ----------
+class Tugas(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("proyek_id", "urutan"),)  # cegah duplikat saat request paralel
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    urutan: int
+    tanggal: date
+    fase: str
+    deskripsi: str
+    selesai: bool = False
+    tanggal_selesai: Optional[date] = None
+
+
+class Jurnal(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    tanggal: date
+    catatan: str
+
+
+class BiayaAktual(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    tanggal: date
+    kategori: str
+    keterangan: str = ""
+    jumlah: float
+
+
+class TugasUpdate(SQLModel):
+    selesai: bool
+
+
+class JurnalIn(SQLModel):
+    tanggal: Optional[date] = None
+    catatan: str = Field(min_length=1)
+
+
+class BiayaIn(SQLModel):
+    tanggal: Optional[date] = None
+    kategori: Literal["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"]
+    keterangan: str = ""
+    jumlah: float = Field(gt=0)
+
+
+def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
+    """Buat checklist dari langkah kerja (termasuk jadwal berulang) saat pertama kali dibuka."""
+    q = select(Tugas).where(Tugas.proyek_id == p.id)
+    if reset:
+        for x in session.exec(q).all():
+            session.delete(x)
+        session.commit()
+    if not session.exec(q).first():
+        t = session.get(Tanaman, p.nama_tanaman)
+        if t:
+            item = []
+            for l in crop_dict(t)["langkah"]:
+                ulang, sampai = l.get("ulang_hari", 0), l.get("sampai_hari", 0)
+                hari_list = range(l["hari"], sampai + 1, ulang) if ulang > 0 and sampai > l["hari"] else [l["hari"]]
+                item += [(h, l["fase"], l["tugas"]) for h in hari_list]
+            for i, (h, fase, desk) in enumerate(sorted(item, key=lambda x: x[0])):
+                session.add(Tugas(proyek_id=p.id, urutan=i, tanggal=p.tanggal_mulai + timedelta(days=h),
+                                  fase=fase, deskripsi=desk))
+            try:
+                session.commit()
+            except IntegrityError:  # request lain sudah membuatnya
+                session.rollback()
+    return session.exec(q.order_by(Tugas.tanggal, Tugas.urutan)).all()
+
+
+def hapus_item(session: Session, user: User, model, item_id: int):
+    x = session.get(model, item_id)
+    if not x:
+        raise HTTPException(404, "Data tidak ditemukan")
+    proyek_milik(session, user, x.proyek_id)  # pastikan milik user
+    session.delete(x)
+    session.commit()
+    return {"ok": True}
+
+
+@app.get("/proyek/{proyek_id}/ringkasan")
+def ringkasan(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tugas = pastikan_tugas(session, p)
+    hari_ini = date.today()
+    selesai = sum(1 for t in tugas if t.selesai)
+    per_kat: dict = {}
+    for b in session.exec(select(BiayaAktual).where(BiayaAktual.proyek_id == p.id)).all():
+        per_kat[b.kategori] = per_kat.get(b.kategori, 0) + b.jumlah
+    aktual = sum(per_kat.values())
+    tn = session.get(Tanaman, p.nama_tanaman)
+    estimasi = None
+    if tn:
+        estimasi = hitung_estimasi(session, p, tn)["biaya"]["total"]
+    return {
+        "progress": {"selesai": selesai, "total": len(tugas), "persen": round(selesai / len(tugas) * 100) if tugas else 0},
+        "terlambat": sum(1 for t in tugas if not t.selesai and t.tanggal < hari_ini),
+        "hari_ini": sum(1 for t in tugas if not t.selesai and t.tanggal == hari_ini),
+        "tugas": tugas,
+        "biaya": {"aktual": round(aktual), "estimasi": estimasi,
+                  "selisih": round(estimasi - aktual) if estimasi is not None else None, "per_kategori": per_kat},
+    }
+
+
+@app.patch("/tugas/{tugas_id}")
+def ubah_tugas(tugas_id: int, data: TugasUpdate, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    t = session.get(Tugas, tugas_id)
+    if not t:
+        raise HTTPException(404, "Tugas tidak ditemukan")
+    proyek_milik(session, user, t.proyek_id)
+    t.selesai = data.selesai
+    t.tanggal_selesai = date.today() if data.selesai else None
+    session.add(t)
+    session.commit()
+    return t
+
+
+@app.get("/proyek/{proyek_id}/jurnal")
+def daftar_jurnal(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    return session.exec(select(Jurnal).where(Jurnal.proyek_id == proyek_id).order_by(Jurnal.tanggal.desc(), Jurnal.id.desc())).all()
+
+
+@app.post("/proyek/{proyek_id}/jurnal", status_code=201)
+def tambah_jurnal(proyek_id: int, data: JurnalIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    j = Jurnal(proyek_id=proyek_id, tanggal=data.tanggal or date.today(), catatan=data.catatan.strip())
+    session.add(j)
+    session.commit()
+    session.refresh(j)
+    return j
+
+
+@app.delete("/jurnal/{item_id}")
+def hapus_jurnal(item_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    return hapus_item(session, user, Jurnal, item_id)
+
+
+@app.get("/proyek/{proyek_id}/biaya")
+def daftar_biaya(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    return session.exec(select(BiayaAktual).where(BiayaAktual.proyek_id == proyek_id).order_by(BiayaAktual.tanggal.desc(), BiayaAktual.id.desc())).all()
+
+
+@app.post("/proyek/{proyek_id}/biaya", status_code=201)
+def tambah_biaya(proyek_id: int, data: BiayaIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    b = BiayaAktual(proyek_id=proyek_id, tanggal=data.tanggal or date.today(), kategori=data.kategori,
+                    keterangan=data.keterangan.strip(), jumlah=data.jumlah)
+    session.add(b)
+    session.commit()
+    session.refresh(b)
+    return b
+
+
+@app.delete("/biaya/{item_id}")
+def hapus_biaya(item_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    return hapus_item(session, user, BiayaAktual, item_id)
+
+
+@app.post("/proyek/{proyek_id}/jadwal/reset")
+def reset_jadwal(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    return {"jumlah_tugas": len(pastikan_tugas(session, p, reset=True))}
+
+
+@app.get("/agenda")
+def agenda(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    """Tugas belum selesai dari semua projek: terlambat, hari ini, dan besok."""
+    hari_ini = date.today()
+    hasil = []
+    for p in session.exec(select(Proyek).where(Proyek.user_id == user.id)).all():
+        for t in pastikan_tugas(session, p):
+            if t.selesai or t.tanggal > hari_ini + timedelta(days=1):
+                continue
+            status = "terlambat" if t.tanggal < hari_ini else "hari_ini" if t.tanggal == hari_ini else "besok"
+            hasil.append({"id": t.id, "proyek_id": p.id, "proyek": p.nama, "tanggal": t.tanggal,
+                          "fase": t.fase, "deskripsi": t.deskripsi, "status": status})
+    return sorted(hasil, key=lambda x: x["tanggal"])
+
+
+# ---------- Tahap 5: Panen, penjualan, laporan ----------
+KATEGORI_BIAYA = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"]
+PETA_ESTIMASI = {"Benih": "benih", "Input JADAM": "input_jadam", "Tenaga kerja": "tenaga_kerja", "Air": "air"}
+
+
+class Panen(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    tanggal: date
+    jenis: str = "utama"  # utama = hasil tanaman, limbah = olahan limbah (kompos, pakan, dll.)
+    jumlah_kg: float
+    terjual_kg: float
+    harga_per_kg: float
+    catatan: str = ""
+
+
+class PanenIn(SQLModel):
+    tanggal: Optional[date] = None
+    jenis: Literal["utama", "limbah"] = "utama"
+    jumlah_kg: float = Field(gt=0)
+    terjual_kg: float = Field(ge=0)
+    harga_per_kg: float = Field(ge=0)
+    catatan: str = ""
+
+
+@app.get("/proyek/{proyek_id}/panen")
+def daftar_panen(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    return session.exec(select(Panen).where(Panen.proyek_id == proyek_id).order_by(Panen.tanggal.desc(), Panen.id.desc())).all()
+
+
+@app.post("/proyek/{proyek_id}/panen", status_code=201)
+def tambah_panen(proyek_id: int, data: PanenIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    if data.terjual_kg > data.jumlah_kg:
+        raise HTTPException(400, "Jumlah terjual tidak boleh melebihi jumlah yang dihasilkan")
+    x = Panen(proyek_id=proyek_id, tanggal=data.tanggal or date.today(), jenis=data.jenis, jumlah_kg=data.jumlah_kg,
+              terjual_kg=data.terjual_kg, harga_per_kg=data.harga_per_kg, catatan=data.catatan.strip())
+    session.add(x)
+    session.commit()
+    session.refresh(x)
+    return x
+
+
+@app.delete("/panen/{item_id}")
+def hapus_panen(item_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    return hapus_item(session, user, Panen, item_id)
+
+
+@app.get("/proyek/{proyek_id}/laporan")
+def laporan(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tn = session.get(Tanaman, p.nama_tanaman)
+    if not tn:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    a = hitung_estimasi(session, p, tn)
+    est = a["keuntungan"]["normal"]
+    est_biaya = a["biaya"]["total"]
+
+    est_kat = {k: 0 for k in KATEGORI_BIAYA}
+    for label, v in a["biaya"]["rincian"].items():
+        for awal, kat in PETA_ESTIMASI.items():
+            if label.startswith(awal):
+                est_kat[kat] = v
+    est_kat["lainnya"] = a["biaya"]["tak_terduga"] + a["biaya"].get("pascapanen", 0)
+
+    akt_kat = {k: 0.0 for k in KATEGORI_BIAYA}
+    for b in session.exec(select(BiayaAktual).where(BiayaAktual.proyek_id == p.id)).all():
+        akt_kat[b.kategori] = akt_kat.get(b.kategori, 0) + b.jumlah
+
+    panen = session.exec(select(Panen).where(Panen.proyek_id == p.id)).all()
+    utama = [x for x in panen if x.jenis == "utama"]
+    limbah = [x for x in panen if x.jenis == "limbah"]
+    kg_panen = sum(x.jumlah_kg for x in utama)
+    kg_jual = sum(x.terjual_kg for x in utama)
+    pend_utama = sum(x.terjual_kg * x.harga_per_kg for x in utama)
+    pend_limbah = sum(x.terjual_kg * x.harga_per_kg for x in limbah)
+    biaya = sum(akt_kat.values())
+    pendapatan = pend_utama + pend_limbah
+    laba = pendapatan - biaya
+    susut = round((kg_panen - kg_jual) / kg_panen * 100, 1) if kg_panen else None
+
+    temuan = []
+    if not utama:
+        temuan.append("Belum ada catatan panen hasil utama, laporan ini masih sementara.")
+    else:
+        if kg_panen < 0.8 * est["panen_kg"]:
+            temuan.append(f"Hasil panen {round((1 - kg_panen / est['panen_kg']) * 100)}% di bawah estimasi. Periksa jadwal JLF/JS, hama, dan ketersediaan air pada jurnal.")
+        if susut is not None and susut > 15:
+            temuan.append(f"Susut/afkir {susut}%. Pertimbangkan mengolah hasil afkir menjadi produk bernilai tambah atau pakan.")
+        if not limbah:
+            temuan.append("Belum ada pendapatan dari olahan limbah. Lihat rekomendasi pengolahan limbah pada hasil analisis.")
+    for k in KATEGORI_BIAYA:
+        if est_kat[k] > 0 and akt_kat[k] > est_kat[k] * 1.2:
+            temuan.append(f"Biaya {k.replace('_', ' ')} {round((akt_kat[k] / est_kat[k] - 1) * 100)}% di atas estimasi.")
+    if utama and laba < 0:
+        temuan.append("Projek rugi. Tinjau biaya terbesar dan harga jual realisasi.")
+
+    return {
+        "proyek": p,
+        "tanaman": a["tanaman"]["nama"],
+        "jadwal": a["jadwal"],
+        "estimasi": {"panen_kg": est["panen_kg"], "pendapatan": est["pendapatan"], "biaya": est_biaya, "laba": est["laba"]},
+        "aktual": {
+            "panen_kg": round(kg_panen, 1), "terjual_kg": round(kg_jual, 1),
+            "pendapatan_utama": round(pend_utama), "pendapatan_limbah": round(pend_limbah),
+            "pendapatan": round(pendapatan), "biaya": round(biaya), "laba": round(laba),
+            "roi_persen": round(laba / biaya * 100, 1) if biaya else None,
+            "harga_rata_rata": round(pend_utama / kg_jual) if kg_jual else None,
+            "biaya_per_kg": round(biaya / kg_panen) if kg_panen else None,
+            "susut_persen": susut,
+        },
+        "biaya_kategori": [{"kategori": k, "estimasi": est_kat[k], "aktual": round(akt_kat[k]),
+                            "selisih": round(akt_kat[k] - est_kat[k])} for k in KATEGORI_BIAYA],
+        "temuan": temuan,
+    }
+
+
+# ---------- Tahap 6a: Bot Telegram ----------
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "").lstrip("@")
+APP_URL = os.getenv("APP_URL", "http://localhost:3000")
+TG_API = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}"
+ZONA_OK = ("Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura")  # WIB, WITA, WIT
+
+
+class PengaturanNotif(SQLModel, table=True):
+    user_id: int = Field(foreign_key="user.id", primary_key=True)
+    chat_id: Optional[int] = Field(default=None, sa_column=Column(BigInteger, index=True, nullable=True))
+    kode_tautan: Optional[str] = Field(default=None, index=True)
+    kode_dibuat: Optional[datetime] = None  # UTC (aware)
+    aktif: bool = True
+    jam: str = "06:00"
+    zona: str = "Asia/Jakarta"
+    sertakan_besok: bool = True
+    hanya_jika_ada_tugas: bool = True
+    terakhir_kirim: Optional[date] = None
+
+
+class NotifIn(SQLModel):
+    aktif: bool
+    jam: str
+    zona: Literal["Asia/Jakarta", "Asia/Makassar", "Asia/Jayapura"]
+    sertakan_besok: bool
+    hanya_jika_ada_tugas: bool
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _aware(dt: datetime) -> datetime:
+    """SQLite bisa mengembalikan datetime tanpa tzinfo; anggap UTC."""
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def ambil_pengaturan(s: Session, user_id: int) -> PengaturanNotif:
+    ps = s.get(PengaturanNotif, user_id)
+    if not ps:
+        try:
+            s.add(PengaturanNotif(user_id=user_id))
+            s.commit()
+        except IntegrityError:  # request paralel sudah membuatnya
+            s.rollback()
+        ps = s.get(PengaturanNotif, user_id)
+    return ps
+
+
+def pengaturan_out(ps: PengaturanNotif) -> dict:
+    valid = bool(ps.kode_tautan and ps.kode_dibuat and _utc_now() - _aware(ps.kode_dibuat) <= timedelta(minutes=15))
+    return {
+        "bot_aktif": bool(TELEGRAM_TOKEN), "bot_username": BOT_USERNAME, "terhubung": ps.chat_id is not None,
+        "aktif": ps.aktif, "jam": ps.jam, "zona": ps.zona, "sertakan_besok": ps.sertakan_besok,
+        "hanya_jika_ada_tugas": ps.hanya_jika_ada_tugas,
+        "kode": ps.kode_tautan if valid else None,
+        "link_tautan": f"https://t.me/{BOT_USERNAME}?start={ps.kode_tautan}" if valid and BOT_USERNAME else None,
+    }
+
+
+def kirim_telegram(chat_id: int, teks: str) -> bool:
+    if not TELEGRAM_TOKEN:
+        return False
+    try:
+        r = httpx.post(f"{TG_API}/sendMessage", json={"chat_id": chat_id, "text": teks, "disable_web_page_preview": True}, timeout=15)
+        if r.status_code != 200:
+            print("Telegram gagal kirim:", r.status_code, r.text[:200])
+            return False
+        return True
+    except httpx.HTTPError as e:  # jangan cetak e: bisa memuat URL berisi token
+        print("Telegram error jaringan:", type(e).__name__)
+        return False
+
+
+def susun_pesan(s: Session, ps: PengaturanNotif) -> Optional[str]:
+    """Pesan agenda sesuai pengaturan pengguna; None jika tidak ada tugas."""
+    hari = datetime.now(ZoneInfo(ps.zona)).date()
+    batas = hari + timedelta(days=1 if ps.sertakan_besok else 0)
+    grup: dict = {"terlambat": [], "hari_ini": [], "besok": []}
+    for p in s.exec(select(Proyek).where(Proyek.user_id == ps.user_id)).all():
+        for t in pastikan_tugas(s, p):
+            if t.selesai or t.tanggal > batas:
+                continue
+            k = "terlambat" if t.tanggal < hari else "hari_ini" if t.tanggal == hari else "besok"
+            grup[k].append(f"• {t.fase} — {p.nama}" + (f" ({t.tanggal.strftime('%d/%m')})" if k == "terlambat" else ""))
+    if not any(grup.values()):
+        return None
+    out = [f"🌾 Platform Rojokoyo — {hari.strftime('%d/%m/%Y')}"]
+    for k, judul in (("terlambat", "⚠ Terlambat"), ("hari_ini", "📌 Hari ini"), ("besok", "📅 Besok")):
+        if grup[k]:
+            out.append(f"\n{judul} ({len(grup[k])})")
+            out += grup[k][:10]
+            if len(grup[k]) > 10:
+                out.append(f"…dan {len(grup[k]) - 10} lainnya")
+    out.append(f"\nBuka: {APP_URL}/agenda")
+    return "\n".join(out)
+
+
+BANTUAN = "Perintah:\n/hariini - kirim agenda sekarang\n/stop - putuskan Telegram dari akun\n\nPengaturan jam kirim ada di aplikasi (menu Notifikasi)."
+
+
+def tangani_pesan(chat_id: int, teks: str):
+    perintah, _, arg = teks.strip().partition(" ")
+    perintah = perintah.split("@")[0].lower()
+    with Session(engine) as s:
+        if perintah == "/start":
+            arg = arg.strip()
+            if not arg:
+                kirim_telegram(chat_id, "Halo! Untuk menghubungkan, buka aplikasi Platform Rojokoyo → Notifikasi → Hubungkan Telegram.")
+                return
+            ps = s.exec(select(PengaturanNotif).where(PengaturanNotif.kode_tautan == arg)).first()
+            if not ps or not ps.kode_dibuat or _utc_now() - _aware(ps.kode_dibuat) > timedelta(minutes=15):
+                kirim_telegram(chat_id, "Kode tidak valid atau sudah kedaluwarsa. Buat kode baru di aplikasi.")
+                return
+            for lain in s.exec(select(PengaturanNotif).where(PengaturanNotif.chat_id == chat_id)).all():
+                lain.chat_id = None  # satu chat hanya untuk satu akun
+                s.add(lain)
+            ps.chat_id, ps.kode_tautan, ps.kode_dibuat = chat_id, None, None
+            s.add(ps)
+            s.commit()
+            kirim_telegram(chat_id, "✅ Terhubung! Atur jam dan isi pengingat di aplikasi.\n\n" + BANTUAN)
+            return
+        ps = s.exec(select(PengaturanNotif).where(PengaturanNotif.chat_id == chat_id)).first()
+        if not ps:
+            kirim_telegram(chat_id, "Chat ini belum terhubung. Buka aplikasi → Notifikasi → Hubungkan Telegram.")
+        elif perintah == "/hariini":
+            kirim_telegram(chat_id, susun_pesan(s, ps) or "✅ Tidak ada tugas yang menunggu.")
+        elif perintah == "/stop":
+            ps.chat_id = None
+            s.add(ps)
+            s.commit()
+            kirim_telegram(chat_id, "Telegram diputuskan dari akun Anda.")
+        else:
+            kirim_telegram(chat_id, BANTUAN)
+
+
+async def telegram_poll():
+    """Long polling: tidak butuh URL publik. Semua masalah dicetak ke terminal backend."""
+    global BOT_USERNAME
+    offset = None
+    async with httpx.AsyncClient(timeout=40) as c:
+        try:
+            me = (await c.get(f"{TG_API}/getMe")).json()
+            if me.get("ok"):
+                nama = me["result"]["username"]
+                if BOT_USERNAME and BOT_USERNAME.lower() != nama.lower():
+                    print(f"Telegram: PERINGATAN TELEGRAM_BOT_USERNAME ({BOT_USERNAME}) berbeda dengan bot dari token (@{nama}). Memakai @{nama}.")
+                BOT_USERNAME = nama  # link tautan selalu cocok dengan token
+                print(f"Telegram: bot @{nama} siap menerima pesan (polling)")
+            else:
+                print("Telegram: TOKEN DITOLAK:", me.get("description"), "- periksa TELEGRAM_BOT_TOKEN")
+            await c.post(f"{TG_API}/deleteWebhook")
+        except httpx.HTTPError as e:
+            print("Telegram: tidak bisa menghubungi api.telegram.org:", type(e).__name__, "- cek internet/firewall/VPN")
+        while True:
+            try:
+                data = (await c.get(f"{TG_API}/getUpdates", params={"timeout": 25, "offset": offset})).json()
+                if not data.get("ok"):
+                    kode = data.get("error_code")
+                    print("Telegram getUpdates ditolak:", kode, data.get("description"))
+                    if kode == 409:
+                        print("  -> ada proses backend lain memakai token yang sama; tutup terminal uvicorn yang lama.")
+                    await asyncio.sleep(10)
+                    continue
+                for u in data.get("result", []):
+                    offset = u["update_id"] + 1
+                    m = u.get("message")
+                    if m and m.get("text"):
+                        print("Telegram: menerima", m["text"].split(" ")[0], "dari chat", m["chat"]["id"])
+                        await asyncio.to_thread(tangani_pesan, m["chat"]["id"], m["text"])
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                print("Telegram polling error:", type(e).__name__)
+                await asyncio.sleep(5)
+
+
+def kirim_terjadwal():
+    with Session(engine) as s:
+        daftar = s.exec(select(PengaturanNotif).where(PengaturanNotif.aktif == True, PengaturanNotif.chat_id.is_not(None))).all()  # noqa: E712
+        for ps in daftar:
+            now = datetime.now(ZoneInfo(ps.zona))
+            jam, menit = map(int, ps.jam.split(":"))
+            selisih = now.hour * 60 + now.minute - (jam * 60 + menit)
+            if ps.terakhir_kirim == now.date() or not (0 <= selisih < 180):  # jendela susulan 3 jam
+                continue
+            teks = susun_pesan(s, ps)
+            if teks is None and not ps.hanya_jika_ada_tugas:
+                teks = "✅ Tidak ada tugas yang menunggu hari ini."
+            if teks is not None and not kirim_telegram(ps.chat_id, teks):
+                continue  # gagal: coba lagi pada putaran berikutnya
+            ps.terakhir_kirim = now.date()
+            s.add(ps)
+            s.commit()
+
+
+async def penjadwal():
+    while True:
+        try:
+            await asyncio.to_thread(kirim_terjadwal)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print("Penjadwal error:", type(e).__name__, e)
+        await asyncio.sleep(60)
+
+
+@app.get("/notifikasi")
+def get_notifikasi(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    return pengaturan_out(ambil_pengaturan(session, user.id))
+
+
+@app.put("/notifikasi")
+def ubah_notifikasi(data: NotifIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", data.jam):
+        raise HTTPException(400, "Format jam harus HH:MM")
+    ps = ambil_pengaturan(session, user.id)
+    ps.aktif, ps.jam, ps.zona = data.aktif, data.jam, data.zona
+    ps.sertakan_besok, ps.hanya_jika_ada_tugas = data.sertakan_besok, data.hanya_jika_ada_tugas
+    now = datetime.now(ZoneInfo(data.zona))
+    h, m = map(int, data.jam.split(":"))
+    ps.terakhir_kirim = now.date() if h * 60 + m <= now.hour * 60 + now.minute else None  # jam baru sudah lewat: mulai besok
+    session.add(ps)
+    session.commit()
+    return pengaturan_out(ps)
+
+
+@app.post("/notifikasi/kode")
+def buat_kode_tautan(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    if not TELEGRAM_TOKEN:
+        raise HTTPException(400, "Bot belum dikonfigurasi di server (TELEGRAM_BOT_TOKEN)")
+    ps = ambil_pengaturan(session, user.id)
+    ps.kode_tautan, ps.kode_dibuat = secrets.token_urlsafe(8), _utc_now()
+    session.add(ps)
+    session.commit()
+    return pengaturan_out(ps)
+
+
+@app.post("/notifikasi/tes")
+def tes_notifikasi(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    ps = ambil_pengaturan(session, user.id)
+    if not TELEGRAM_TOKEN or ps.chat_id is None:
+        raise HTTPException(400, "Telegram belum terhubung")
+    teks = susun_pesan(session, ps) or "✅ Tes berhasil. Saat ini tidak ada tugas yang menunggu."
+    if not kirim_telegram(ps.chat_id, teks):
+        raise HTTPException(502, "Gagal mengirim ke Telegram, cek log backend")
+    return {"ok": True}
+
+
+@app.delete("/notifikasi/tautan")
+def putus_telegram(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    ps = ambil_pengaturan(session, user.id)
+    ps.chat_id = None
+    session.add(ps)
+    session.commit()
+    return pengaturan_out(ps)
+
+
+# ---------- Kalkulator bibit ----------
+class BibitIn(SQLModel):
+    panjang_m: Optional[float] = Field(default=None, gt=0)
+    lebar_m: Optional[float] = Field(default=None, gt=0)
+    lebar_bedeng_cm: Optional[float] = Field(default=None, gt=0)
+    lebar_parit_cm: Optional[float] = Field(default=None, ge=0)
+    jarak_dalam_baris_cm: Optional[float] = Field(default=None, gt=0)
+    jarak_antar_baris_cm: Optional[float] = Field(default=None, gt=0)
+    cadangan_persen: Optional[float] = Field(default=None, ge=0)
+    daya_kecambah_persen: Optional[float] = Field(default=None, gt=0, le=100)
+    persen_hidup_semai: Optional[float] = Field(default=None, gt=0, le=100)
+
+
+BIBIT_KUNCI = ("panjang_m", "lebar_m", "lebar_bedeng_cm", "lebar_parit_cm", "jarak_dalam_baris_cm",
+               "jarak_antar_baris_cm", "cadangan_persen", "daya_kecambah_persen", "persen_hidup_semai")
+
+
+class TanamProyek(SQLModel, table=True):
+    """Pengaturan tanam yang disimpan per projek (menimpa bawaan tanaman)."""
+    proyek_id: int = Field(foreign_key="proyek.id", primary_key=True)
+    data: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
+def konfigurasi_tanam(session: Session, p: Proyek, crop: dict):
+    param = dict(crop.get("tanam") or TANAM_DEFAULT)
+    row = session.get(TanamProyek, p.id)
+    simpan = row.data if row else {}
+    param.update({k: v for k, v in simpan.items() if k not in ("panjang_m", "lebar_m")})
+    return param, simpan.get("panjang_m"), simpan.get("lebar_m")
+
+
+def bibit_proyek(session: Session, p: Proyek, crop: dict):
+    param, pj, lb = konfigurasi_tanam(session, p, crop)
+    try:
+        return hitung_bibit(p.luas_m2, param, pj, lb)
+    except ValueError:
+        return None
+
+
+def hitung_estimasi(session: Session, p: Proyek, tn: Tanaman) -> dict:
+    """Satu pintu estimasi: dipakai halaman analisis, ringkasan, dan laporan."""
+    crop = crop_dict(tn)
+    bibit = bibit_proyek(session, p, crop)
+    ket = "tersimpan di projek" if session.get(TanamProyek, p.id) else "bawaan tanaman"
+    hasil = analisis(p.luas_m2, p.sumber_air, p.tanggal_mulai, crop, params_dict(session), bibit, ket)
+    hasil["bibit"] = bibit
+    return hasil
+
+
+@app.post("/proyek/{proyek_id}/bibit")
+def kebutuhan_bibit(proyek_id: int, data: BibitIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tn = session.get(Tanaman, p.nama_tanaman)
+    if not tn:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    param, pj, lb = konfigurasi_tanam(session, p, crop_dict(tn))
+    for k in BIBIT_KUNCI[2:]:
+        v = getattr(data, k)
+        if v is not None:
+            param[k] = v
+    if "panjang_m" in data.model_fields_set or "lebar_m" in data.model_fields_set:
+        pj, lb = data.panjang_m, data.lebar_m  # dikirim eksplisit (null = kembali ke mode luas)
+    try:
+        hasil = hitung_bibit(p.luas_m2, param, pj, lb)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"proyek": {"nama": p.nama, "luas_m2": p.luas_m2}, "tanaman": tn.nama, "jenis": tn.jenis,
+            "bawaan": {**param, "panjang_m": pj, "lebar_m": lb},
+            "tersimpan": session.get(TanamProyek, p.id) is not None, "hasil": hasil}
+
+
+@app.put("/proyek/{proyek_id}/tanam")
+def simpan_tanam(proyek_id: int, data: BibitIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tn = session.get(Tanaman, p.nama_tanaman)
+    if not tn:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    simpan = {k: getattr(data, k) for k in BIBIT_KUNCI if getattr(data, k) is not None}
+    param = dict(crop_dict(tn).get("tanam") or TANAM_DEFAULT)
+    param.update({k: v for k, v in simpan.items() if k not in ("panjang_m", "lebar_m")})
+    try:
+        hitung_bibit(p.luas_m2, param, simpan.get("panjang_m"), simpan.get("lebar_m"))  # validasi
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    row = session.get(TanamProyek, p.id) or TanamProyek(proyek_id=p.id)
+    row.data = simpan
+    session.add(row)
+    session.commit()
+    return {"ok": True}
+
+
+@app.delete("/proyek/{proyek_id}/tanam")
+def reset_tanam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    row = session.get(TanamProyek, p.id)
+    if row:
+        session.delete(row)
+        session.commit()
+    return {"ok": True}

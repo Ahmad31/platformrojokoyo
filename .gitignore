@@ -1,0 +1,83 @@
+# ─────────────────────────────────────────────
+# 1. OS & Editor
+# ─────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+
+# VS Code: abaikan semua, kecuali config tim yang memang sengaja di-share
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+
+# ─────────────────────────────────────────────
+# 2. Secrets — JANGAN pernah di-commit
+# ─────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+
+# ─────────────────────────────────────────────
+# 3. Python — folder app/
+# ─────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtualenv — di-scope ke app/ agar tidak menelan folder frontend/src/env/
+app/venv/
+app/.venv/
+app/env/
+
+# Build & distribusi
+app/build/
+app/dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# Testing, lint, coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Database & log lokal
+*.sqlite3
+*.db
+*.log
+
+# ─────────────────────────────────────────────
+# 4. Node / Next.js — folder frontend/
+# ─────────────────────────────────────────────
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/.vercel/
+frontend/.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# Log package manager
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
