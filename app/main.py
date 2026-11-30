@@ -1207,6 +1207,53 @@ def catat_aplikasi_jadam(proyek_id: int, data: JadamAplikasiIn, user: User = Dep
     return {**x.model_dump(), "volume_batch_liter": data.volume_batch_liter}
 
 
+@app.get("/proyek/{proyek_id}/jadam/evaluasi")
+def evaluasi_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    """Ringkasan realisasi dan pengamatan per input; bukan penilaian efektivitas otomatis."""
+    proyek_milik(session, user, proyek_id)
+    rows = session.exec(
+        select(JadamAplikasi)
+        .where(JadamAplikasi.proyek_id == proyek_id)
+        .order_by(JadamAplikasi.tanggal, JadamAplikasi.id)
+    ).all()
+    ringkasan = {}
+    for row in rows:
+        item = ringkasan.setdefault(row.jenis, {
+            "jenis": row.jenis,
+            "jumlah_aplikasi": 0,
+            "total_larutan_kerja_liter": 0.0,
+            "total_konsentrat_keluar_liter": 0.0,
+            "tanggal_aplikasi_terakhir": None,
+            "pengamatan": [],
+        })
+        item["jumlah_aplikasi"] += 1
+        item["total_larutan_kerja_liter"] += float(row.volume_liter)
+        item["tanggal_aplikasi_terakhir"] = row.tanggal.isoformat()
+        if row.hasil_pengamatan.strip():
+            item["pengamatan"].append({
+                "tanggal": row.tanggal.isoformat(),
+                "hasil": row.hasil_pengamatan,
+                "sasaran": row.sasaran,
+                "dasar_aplikasi": row.dasar_aplikasi,
+            })
+        mutasi = session.exec(
+            select(JadamMutasiStok).where(JadamMutasiStok.aplikasi_id == row.id)
+        ).first()
+        if mutasi:
+            item["total_konsentrat_keluar_liter"] += float(mutasi.volume_keluar_liter)
+    hasil = []
+    for item in ringkasan.values():
+        item["total_larutan_kerja_liter"] = round(item["total_larutan_kerja_liter"], 3)
+        item["total_konsentrat_keluar_liter"] = round(item["total_konsentrat_keluar_liter"], 3)
+        hasil.append(item)
+    return {
+        "proyek_id": proyek_id,
+        "jumlah_catatan_aplikasi": len(rows),
+        "per_input": hasil,
+        "catatan": "Ringkasan ini merekap volume dan pengamatan yang dicatat operator. Efektivitas agronomis harus dinilai dari kondisi tanaman, petak pembanding, cuaca, dan hasil panen; bukan dari volume aplikasi saja.",
+    }
+
+
 @app.delete("/proyek/{proyek_id}/jadam/aplikasi/{aplikasi_id}")
 def hapus_aplikasi_jadam(proyek_id: int, aplikasi_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
