@@ -1,0 +1,156 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import Shell from "../../../../components/Shell";
+import { api } from "../../../../lib/api";
+
+const JENIS = ["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"];
+const hariIni = () => new Date().toLocaleDateString("sv-SE");
+
+export default function ManajemenJadam() {
+  const { id } = useParams<{ id: string }>();
+  const [batch, setBatch] = useState<any[]>([]);
+  const [aplikasi, setAplikasi] = useState<any[]>([]);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", kondisi_simpan: "", catatan: "" });
+  const [a, setA] = useState({ batch_id: "", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
+
+  const muat = useCallback(async () => {
+    try {
+      const [bs, aps] = await Promise.all([
+        api<any[]>(`/proyek/${id}/jadam/batch`),
+        api<any[]>(`/proyek/${id}/jadam/aplikasi`)
+      ]);
+      setBatch(bs); setAplikasi(aps); setErr("");
+    } catch (e: any) { setErr(e.message); }
+  }, [id]);
+
+  useEffect(() => { muat(); }, [muat]);
+
+  const simpanBatch = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr("");
+    try {
+      await api(`/proyek/${id}/jadam/batch`, { method: "POST", body: JSON.stringify({
+        ...b, volume_liter: Number(b.volume_liter),
+        tanggal_produksi: b.tanggal_produksi || null,
+        perkiraan_siap: b.perkiraan_siap || null
+      }) });
+      setB({ ...b, nama_batch: "", catatan: "" }); await muat();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const tandaiLayak = async (x: any) => {
+    setBusy(true); setErr("");
+    try {
+      await api(`/proyek/${id}/jadam/batch/${x.id}`, { method: "PATCH", body: JSON.stringify({
+        jenis: x.jenis, nama_batch: x.nama_batch, volume_liter: x.volume_liter,
+        tanggal_produksi: x.tanggal_produksi, perkiraan_siap: x.perkiraan_siap,
+        tanggal_siap: hariIni(), batas_pakai: x.batas_pakai,
+        status_mutu: "layak", kondisi_simpan: x.kondisi_simpan, catatan: x.catatan
+      }) });
+      await muat();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const simpanAplikasi = async (e: React.FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr("");
+    try {
+      await api(`/proyek/${id}/jadam/aplikasi`, { method: "POST", body: JSON.stringify({
+        ...a, batch_id: a.batch_id ? Number(a.batch_id) : null,
+        volume_liter: Number(a.volume_liter)
+      }) });
+      setA({ ...a, volume_liter: "5", hasil_pengamatan: "", catatan: "" }); await muat();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const siap = batch.filter((x) => x.status === "siap_digunakan");
+  return (
+    <Shell>
+      <p><Link href={`/pertanian/${id}`}>← Kembali ke detail projek</Link></p>
+      <h2>Manajemen input JADAM</h2>
+      <p className="muted">Catat produksi per batch, pemeriksaan mutu, dan penggunaan input. Aplikasi tidak menetapkan umur simpan universal: isi tanggal siap dan batas pakai berdasarkan bahan, proses, kondisi simpan, serta pemeriksaan aktual.</p>
+      {err && <p className="err">{err}</p>}
+
+      <div className="card">
+        <h3>1. Catat produksi batch</h3>
+        <form onSubmit={simpanBatch}>
+          <label>Jenis input</label>
+          <select value={b.jenis} onChange={(e) => setB({ ...b, jenis: e.target.value })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
+          <label>Nama / kode batch (opsional)</label>
+          <input value={b.nama_batch} onChange={(e) => setB({ ...b, nama_batch: e.target.value })} placeholder="Contoh: JMS-bedeng-utara-01" />
+          <label>Volume produksi (liter)</label>
+          <input type="number" min="0.1" step="0.1" required value={b.volume_liter} onChange={(e) => setB({ ...b, volume_liter: e.target.value })} />
+          <label>Tanggal produksi</label>
+          <input type="date" required value={b.tanggal_produksi} onChange={(e) => setB({ ...b, tanggal_produksi: e.target.value })} />
+          <label>Perkiraan siap (opsional, bukan otomatis dinyatakan layak)</label>
+          <input type="date" value={b.perkiraan_siap} onChange={(e) => setB({ ...b, perkiraan_siap: e.target.value })} />
+          <label>Kondisi penyimpanan</label>
+          <input value={b.kondisi_simpan} onChange={(e) => setB({ ...b, kondisi_simpan: e.target.value })} placeholder="Contoh: wadah tertutup, teduh" />
+          <label>Catatan bahan / proses</label>
+          <textarea value={b.catatan} onChange={(e) => setB({ ...b, catatan: e.target.value })} />
+          <button disabled={busy}>Simpan batch</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3>2. Stok dan pemeriksaan batch</h3>
+        {batch.length === 0 ? <p className="muted">Belum ada batch yang dicatat.</p> : <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Batch</th><th>Produksi / volume</th><th>Status</th><th>Tanggal siap / batas pakai</th><th>Aksi</th></tr></thead>
+          <tbody>{batch.map((x) => <tr key={x.id}>
+            <td><b>{x.jenis}</b><div className="muted">{x.nama_batch || `Batch #${x.id}`}</div></td>
+            <td>{x.tanggal_produksi}<div className="muted">{x.volume_liter} L</div></td>
+            <td>{x.status === "siap_digunakan" ? "Siap digunakan" : x.status === "tidak_layak" ? "Tidak layak" : x.status === "melewati_batas_pakai" ? "Lewat batas pakai" : "Menunggu pemeriksaan"}</td>
+            <td>{x.tanggal_siap || "—"}<div className="muted">Batas: {x.batas_pakai || "belum ditentukan"}</div></td>
+            <td>{x.status === "menunggu_pemeriksaan" && <button type="button" disabled={busy} onClick={() => tandaiLayak(x)}>Periksa & tandai layak</button>}</td>
+          </tr>)}</tbody>
+        </table></div>}
+        <p className="muted">Tombol pemeriksaan di atas mencatat batch layak pada tanggal hari ini. Gunakan hanya setelah pemeriksaan mutu nyata; jangan hanya berdasarkan umur fermentasi.</p>
+      </div>
+
+      <div className="card">
+        <h3>3. Catat aplikasi ke lahan</h3>
+        <form onSubmit={simpanAplikasi}>
+          <label>Jenis input</label>
+          <select value={a.jenis} onChange={(e) => setA({ ...a, jenis: e.target.value, batch_id: "" })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
+          <label>Batch sumber (opsional)</label>
+          <select value={a.batch_id} onChange={(e) => {
+            const x = siap.find((v) => String(v.id) === e.target.value);
+            setA({ ...a, batch_id: e.target.value, jenis: x?.jenis || a.jenis });
+          }}>
+            <option value="">Tidak memilih batch</option>
+            {siap.map((x) => <option key={x.id} value={x.id}>{x.jenis} · {x.nama_batch || `#${x.id}`} · {x.volume_liter} L</option>)}
+          </select>
+          <label>Tanggal aplikasi</label>
+          <input type="date" required value={a.tanggal} onChange={(e) => setA({ ...a, tanggal: e.target.value })} />
+          <label>Volume larutan yang digunakan (liter)</label>
+          <input type="number" min="0.1" step="0.1" required value={a.volume_liter} onChange={(e) => setA({ ...a, volume_liter: e.target.value })} />
+          <label>Pengenceran / dosis</label>
+          <input value={a.pengenceran} onChange={(e) => setA({ ...a, pengenceran: e.target.value })} placeholder="Catat sesuai panduan input dan uji lokal" />
+          <label>Sasaran aplikasi</label>
+          <input value={a.sasaran} onChange={(e) => setA({ ...a, sasaran: e.target.value })} placeholder="Tanah, daun, hama yang teramati, dll." />
+          <label>Dasar keputusan aplikasi</label>
+          <input value={a.dasar_aplikasi} onChange={(e) => setA({ ...a, dasar_aplikasi: e.target.value })} placeholder="Contoh: hasil pengamatan menunjukkan gejala ..." />
+          <label>Cuaca saat aplikasi</label>
+          <input value={a.cuaca} onChange={(e) => setA({ ...a, cuaca: e.target.value })} />
+          <label>Hasil pengamatan setelah aplikasi</label>
+          <textarea value={a.hasil_pengamatan} onChange={(e) => setA({ ...a, hasil_pengamatan: e.target.value })} />
+          <label>Catatan</label>
+          <textarea value={a.catatan} onChange={(e) => setA({ ...a, catatan: e.target.value })} />
+          <button disabled={busy}>Simpan catatan aplikasi</button>
+        </form>
+      </div>
+
+      <div className="card">
+        <h3>4. Riwayat aplikasi</h3>
+        {aplikasi.length === 0 ? <p className="muted">Belum ada aplikasi tercatat.</p> : <table><thead><tr><th>Tanggal</th><th>Input</th><th>Volume</th><th>Dasar / hasil pengamatan</th></tr></thead>
+          <tbody>{aplikasi.map((x) => <tr key={x.id}><td>{x.tanggal}</td><td>{x.jenis}</td><td>{x.volume_liter} L<div className="muted">{x.pengenceran}</div></td><td>{x.dasar_aplikasi || "—"}<div className="muted">{x.hasil_pengamatan}</div></td></tr>)}</tbody>
+        </table>}
+      </div>
+    </Shell>
+  );
+}
