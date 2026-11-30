@@ -16,7 +16,14 @@ def analisis(luas_m2: float, sumber_air: str, tanggal_mulai: date, crop: dict, p
     panen_selesai = panen_mulai + timedelta(days=crop["durasi_panen"])
 
     # 1. Kebutuhan bahan (diskalakan dengan luas)
-    kebutuhan = [{**k, "jumlah": round(k["per_ha"] * ha, 2)} for k in crop["kebutuhan"]]
+    # Input JADAM dihitung terpisah dari master resep + kalibrasi aplikasi.
+    # Hindari menampilkan angka stok per hektare lama yang belum berbasis volume aplikasi.
+    kode_jadam = ("JMS", "JLF", "JS", "JHS", "JWA")
+    kebutuhan = [
+        {**k, "jumlah": round(k["per_ha"] * ha, 2)}
+        for k in crop["kebutuhan"]
+        if not any(kode in k.get("nama", "").upper() for kode in kode_jadam)
+    ]
 
     # 2. Langkah kerja dengan tanggal
     langkah = [
