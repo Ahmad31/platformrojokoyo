@@ -122,7 +122,10 @@ JADAM_KALIBRASI_TANAMAN = {
         "volume_larutan_liter_per_ha": None,
         "metode_kalibrasi": "Ukur volume air yang benar-benar dibutuhkan untuk membasahi area uji dengan alat dan pola aplikasi yang akan dipakai.",
         "aplikasi": {
-            "JMS": {"hari_pertama": 20, "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+            "JMS": {"fases": [
+                {"fase": "Persiapan tanah sebelum pindah tanam", "hari_pertama": 20, "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+                {"fase": "Perlakuan akar bibit (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+            ]},
             "JLF": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 150, "mode": "terjadwal"},
             "JS": {"hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
             "JHS": {"hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
@@ -192,10 +195,9 @@ CROPS = {
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma dan kumpulkan sebagai bahan JLF. Olah minimum (cangkul/rotary dangkal), jaga struktur tanah."),
-            (0, "Produksi input JADAM", "Mulai kultur JMS dan fermentasi JLF (siap 14-21 hari). Siapkan JS dan JHS."),
-            (5, "Semai", "Semai di tray dengan media sekam + kompos + JMS encer. Lama semai ~25 hari."),
+            (5, "Semai", "Semai di tray menggunakan media pembibitan yang matang, bersih, gembur, dan memiliki drainase baik. Jaga kelembapan; lama semai sekitar 25 hari sesuai kondisi bibit."),
             (20, "Bedengan & pupuk dasar", "Buat bedengan lebar 100 cm, tinggi 30 cm. Tebar kompos, siram JMS 1:20, pasang mulsa jerami."),
-            (30, "Pindah tanam", "Tanam bibit 4-5 daun, jarak 50x60 cm. Siram JMS encer sebagai starter."),
+            (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x60 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati, bersihkan gulma."),
             (37, "Siram JLF 1:20", "Siram/semprot JLF 1:20 pada tanah dan daun (interval 7-10 hari).", 7, 150),
             (45, "Ajir & pemangkasan", "Pasang ajir. Pangkas tunas air di bawah cabang pertama."),
@@ -242,7 +244,6 @@ CROPS = {
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), cangkul ringan, buat bedengan lebar 100 cm."),
-            (0, "Produksi input JADAM", "Mulai JMS dan JLF."),
             (10, "Pupuk dasar", "Tebar kompos, siram JMS 1:20, ratakan."),
             (14, "Tebar benih", "Tebar/larik benih rapat, tutup tanah tipis, siram rutin."),
             (21, "Siram JLF 1:20", "Siram JLF 1:20, jaga kelembapan, kendalikan ulat dengan JHS bila perlu.", 7, 35),
@@ -290,10 +291,9 @@ CROPS = {
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), olah minimum, pastikan drainase baik."),
-            (0, "Produksi input JADAM", "Mulai kultur JMS dan fermentasi JLF. Siapkan JS dan JHS."),
-            (5, "Semai", "Semai di tray, media sekam + kompos + JMS encer. Semai 21-25 hari."),
+            (5, "Semai", "Semai di tray menggunakan media pembibitan yang matang, bersih, gembur, dan memiliki drainase baik. Jaga kelembapan; lama semai sekitar 21-25 hari sesuai kondisi bibit."),
             (20, "Bedengan & pupuk dasar", "Bedengan lebar 100 cm; tebar kompos + kapur/cangkang; siram JMS 1:20; pasang mulsa."),
-            (30, "Pindah tanam", "Tanam bibit 4-5 daun, jarak 50x70 cm, siram JMS encer."),
+            (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x70 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati dan bersihkan gulma."),
             (37, "Siram JLF 1:20", "Siram/semprot JLF 1:20 pada tanah dan daun (interval 7-10 hari).", 7, 140),
             (45, "Turus & pemangkasan", "Pasang turus, ikat batang, buang tunas air (wiwilan)."),
