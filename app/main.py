@@ -333,6 +333,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
     ha = p.luas_m2 / 10_000
     kalibrasi = kalibrasi_master.get(p.nama_tanaman, {})
     volume_ha = kalibrasi.get("volume_larutan_liter_per_ha")
+    volume_per_aplikasi_global = round(float(volume_ha) * ha, 2) if volume_ha is not None else None
     daftar = []
 
     for kode, profil in profil_master.items():
@@ -373,10 +374,15 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
         )
 
         tanggal_penggunaan = p.tanggal_mulai + timedelta(days=first_day)
-        lead_time = profil.get("waktu_proses_hari_min")
-        tanggal_produksi = (
-            tanggal_penggunaan - timedelta(days=int(lead_time))
-            if lead_time is not None and not kondisional and not pendamping else None
+        lead_min = profil.get("waktu_proses_hari_min")
+        lead_max = profil.get("waktu_proses_hari_max")
+        tanggal_produksi_awal = (
+            tanggal_penggunaan - timedelta(days=int(lead_max))
+            if lead_max is not None and not kondisional and not pendamping else None
+        )
+        tanggal_produksi_akhir = (
+            tanggal_penggunaan - timedelta(days=int(lead_min))
+            if lead_min is not None and not kondisional and not pendamping else None
         )
         if kondisional:
             status = "kondisional"
@@ -385,8 +391,8 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             status = "pendamping_kondisional"
             instruksi = "Hanya dihitung saat larutan semprot pasangan benar-benar digunakan; bukan input mandiri."
         else:
-            status = "direncanakan_belum_terkalibrasi"
-            instruksi = "Jadwal berasal dari data master tanaman. Kuantitas belum final sampai volume aplikasi per hektare dan SOP pengenceran divalidasi."
+            status = "siap_dihitung" if volume_per_aplikasi is not None and fraksi_konsentrat is not None else "direncanakan_belum_terkalibrasi"
+            instruksi = "Jadwal berasal dari data master tanaman. Kuantitas hanya dapat dihitung jika volume aplikasi dan rasio pengenceran telah dikalibrasi/ditandai tervalidasi."
 
         daftar.append({
             "kode": kode,
@@ -401,8 +407,10 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "tanggal_penggunaan_pertama": tanggal_penggunaan.isoformat(),
             "interval_hari": interval or None,
             "hari_penggunaan_terakhir": last_day,
-            "tanggal_mulai_produksi": tanggal_produksi.isoformat() if tanggal_produksi else None,
-            "lead_time_proses_hari": lead_time,
+            "tanggal_mulai_produksi": tanggal_produksi_awal.isoformat() if tanggal_produksi_awal else None,
+            "tanggal_mulai_produksi_terakhir": tanggal_produksi_akhir.isoformat() if tanggal_produksi_akhir else None,
+            "lead_time_proses_hari_min": lead_min,
+            "lead_time_proses_hari_max": lead_max,
             "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
             "volume_larutan_liter_per_ha": volume_ha_event,
             "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
@@ -425,7 +433,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
         "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
         "kalibrasi": {
             "volume_larutan_liter_per_ha": volume_ha,
-            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
+            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi_global,
             "status": "terkalibrasi" if volume_ha is not None else "belum_terkalibrasi",
             "panduan": kalibrasi.get("metode_kalibrasi", "Kalibrasi alat dan metode aplikasi pada area ukur sebelum menghitung volume."),
         },
