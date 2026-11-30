@@ -357,7 +357,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
         rasio = profil.get("rasio_konsentrat_air") or {}
         bagian_konsentrat = rasio.get("bagian_konsentrat")
         bagian_air = rasio.get("bagian_air")
-        rasio_valid = bagian_konsentrat is not None and bagian_air is not None
+        rasio_valid = bagian_konsentrat is not None and bagian_air is not None and rasio.get("status") == "tervalidasi"
         fraksi_konsentrat = (
             float(bagian_konsentrat) / (float(bagian_konsentrat) + float(bagian_air))
             if rasio_valid and float(bagian_konsentrat) + float(bagian_air) > 0 else None
