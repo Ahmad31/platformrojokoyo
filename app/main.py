@@ -1033,7 +1033,19 @@ def analisis_proyek(proyek_id: int, user: User = Depends(user_aktif), session: S
     t = session.get(Tanaman, p.nama_tanaman)
     if not t:
         raise HTTPException(404, "Data tanaman tidak ditemukan")
-    return {"proyek": p, "analisis": hitung_estimasi(session, p, t)}
+    crop = crop_dict(t)
+    return {
+        "proyek": {
+            "id": p.id, "nama": p.nama, "jenis_tanaman": p.jenis_tanaman,
+            "nama_tanaman": p.nama_tanaman, "luas_m2": p.luas_m2,
+            "sumber_air": p.sumber_air, "tanggal_mulai": p.tanggal_mulai.isoformat(),
+            "data_lahan": p.data_lahan or {},
+            "jadwal_dikonfirmasi": p.jadwal_dikonfirmasi,
+        },
+        "analisis": hitung_estimasi(session, p, t),
+        "jadwal_rekomendasi": susun_rekomendasi_jadwal(crop, p.tanggal_mulai),
+        "analisis_lahan": analisis_kelengkapan_lahan(p.data_lahan or {}, p.sumber_air),
+    }
 
 
 # ---------- Admin ----------
