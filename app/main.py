@@ -582,6 +582,18 @@ def admin_ubah_master_input_jadam(kode: str, data: dict, _: User = Depends(admin
             raise HTTPException(400, f"Field {field} wajib berupa teks")
     if not isinstance(merged.get("rasio_konsentrat_air"), dict):
         raise HTTPException(400, "rasio_konsentrat_air harus berupa objek")
+    rasio_final = merged["rasio_konsentrat_air"]
+    if rasio_final.get("status") == "tervalidasi" and any(rasio_final.get(k) is None for k in ("bagian_konsentrat", "bagian_air")):
+        raise HTTPException(400, "Rasio berstatus tervalidasi wajib memiliki bagian konsentrat dan air")
+    batch_acuan = merged.get("batch_acuan_liter")
+    if batch_acuan is not None and (not isinstance(batch_acuan, (int, float)) or batch_acuan <= 0):
+        raise HTTPException(400, "batch_acuan_liter harus > 0 atau null")
+    bahan_resep = merged.get("bahan_resep", [])
+    if not isinstance(bahan_resep, list):
+        raise HTTPException(400, "bahan_resep harus berupa daftar")
+    for bahan in bahan_resep:
+        if not isinstance(bahan, dict) or not bahan.get("bahan") or not bahan.get("satuan") or not isinstance(bahan.get("jumlah"), (int, float)) or bahan["jumlah"] <= 0:
+            raise HTTPException(400, "Setiap bahan resep wajib memiliki bahan, jumlah > 0, dan satuan")
     row = session.get(JadamMasterConfig, f"input:{kode}")
     if not row:
         row = JadamMasterConfig(kunci=f"input:{kode}", data=merged)
