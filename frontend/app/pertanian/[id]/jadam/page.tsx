@@ -85,13 +85,14 @@ export default function ManajemenJadam() {
         <p><b>Status kalibrasi:</b> {rencana.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi" : "Belum terkalibrasi"}</p>
         <p className="muted">{rencana.kalibrasi.panduan}</p>
         <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Input</th><th>Mode</th><th>Volume konsentrat</th><th>Waktu</th><th>Status resep</th></tr></thead>
+          <thead><tr><th>Input</th><th>Mode</th><th>Volume konsentrat</th><th>Bahan produksi (estimasi)</th><th>Waktu</th><th>Status resep</th></tr></thead>
           <tbody>{rencana.input.map((x: any) => <tr key={x.kode}>
             <td><b>{x.kode}</b><div className="muted">{x.nama}</div><div className="muted">{x.fungsi}</div></td>
             <td>{x.mode === "terjadwal" ? "Terjadwal" : x.mode === "pendamping_aplikasi" ? "Pendamping" : "Berdasarkan pengamatan"}</td>
             <td>{x.konsentrat_per_aplikasi_liter == null ? "Belum dapat dihitung" : `${x.konsentrat_per_aplikasi_liter} L/aplikasi`}<div className="muted">{x.total_konsentrat_terjadwal_liter == null ? "Total belum dihitung" : `Total ${x.total_konsentrat_terjadwal_liter} L`}</div></td>
-            <td>{x.tanggal_mulai_produksi ? `Produksi: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama}</div></td>
-            <td>{x.status_resep}</td>
+            <td>{x.bahan_produksi_estimasi?.map((b: any) => <div key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>) || "Menunggu kalibrasi dan resep tervalidasi"}</td>
+            <td>{x.tanggal_mulai_produksi ? `Produksi mulai: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama}</div></td>
+            <td>{x.status_resep}<div className="muted">{x.sumber_referensi?.map((url: string) => <a key={url} href={url} target="_blank" rel="noreferrer">Sumber JADAM</a>)}</div></td>
           </tr>)}</tbody>
         </table></div>
         <p className="muted">{rencana.dasar_perhitungan}</p>
