@@ -1,0 +1,83 @@
+import unittest
+from datetime import date
+from types import SimpleNamespace
+
+from app.main import buat_rencana_jadam
+
+
+class JadamPlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.project = SimpleNamespace(
+            nama="Uji Cabai",
+            nama_tanaman="cabai_rawit",
+            luas_m2=100,
+            tanggal_mulai=date(2026, 12, 1),
+        )
+        self.crop = {"nama": "Cabai rawit"}
+        self.profile = {
+            "JMS": {
+                "nama": "JADAM Microorganism Solution",
+                "fungsi": "Kultur mikroorganisme",
+                "kategori": "biologi",
+                "batch_acuan_liter": 500,
+                "bahan_resep": [
+                    {"bahan": "Air", "jumlah": 500, "satuan": "liter"},
+                    {"bahan": "Pati", "jumlah": 0.5, "satuan": "kg"},
+                ],
+                "status_resep": "referensi",
+                "rasio_konsentrat_air": {
+                    "bagian_konsentrat": 1,
+                    "bagian_air": 20,
+                    "status": "tervalidasi",
+                },
+                "waktu_proses_hari_min": 1,
+                "waktu_proses_hari_max": 2,
+                "umur_simpan_hari": None,
+                "indikator_kesiapan": [],
+                "penyimpanan": "Catat kondisi",
+                "apd": "Kebersihan",
+                "sumber_referensi": [],
+            }
+        }
+        self.calibration = {
+            "cabai_rawit": {
+                "volume_larutan_liter_per_ha": 1000,
+                "metode_kalibrasi": "Kalibrasi alat",
+                "aplikasi": {
+                    "JMS": {
+                        "hari_pertama": 20,
+                        "ulang_hari": 0,
+                        "hari_terakhir": 20,
+                        "mode": "terjadwal",
+                    }
+                },
+            }
+        }
+
+    def test_calculates_area_dilution_and_recipe_scale(self):
+        plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
+        item = plan["input"][0]
+        self.assertEqual(item["volume_larutan_per_aplikasi_liter"], 10)
+        self.assertAlmostEqual(item["konsentrat_per_aplikasi_liter"], 10 / 21, places=2)
+        self.assertAlmostEqual(item["total_konsentrat_terjadwal_liter"], 10 / 21, places=2)
+        self.assertIsNotNone(item["bahan_produksi_estimasi"])
+        self.assertEqual(item["tanggal_mulai_produksi"], "2026-12-18")
+        self.assertEqual(item["tanggal_mulai_produksi_terakhir"], "2026-12-19")
+
+    def test_unvalidated_dilution_does_not_produce_exact_quantity(self):
+        self.profile["JMS"]["rasio_konsentrat_air"]["status"] = "contoh_master_perlu_validasi"
+        plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
+        item = plan["input"][0]
+        self.assertIsNone(item["konsentrat_per_aplikasi_liter"])
+        self.assertIsNone(item["bahan_produksi_estimasi"])
+
+    def test_conditional_input_has_no_automatic_total(self):
+        self.calibration["cabai_rawit"]["aplikasi"]["JMS"]["mode"] = "berdasarkan_pengamatan"
+        plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
+        item = plan["input"][0]
+        self.assertIsNone(item["jumlah_aplikasi_terjadwal"])
+        self.assertIsNone(item["total_konsentrat_terjadwal_liter"])
+
+
+if __name__ == "__main__":
+    unittest.main()
