@@ -22,7 +22,8 @@ const Bahan = ({ judul, items }: { judul: string; items: any[] }) =>
 
 export default function Detail() {
   const { id } = useParams<{ id: string }>();
-  const [d, setD] = useState<any>(null);\n  const [rencanaJadam, setRencanaJadam] = useState<any>(null);
+  const [d, setD] = useState<any>(null);
+  const [rencanaJadam, setRencanaJadam] = useState<any>(null);
   const [err, setErr] = useState("");
 
   useEffect(() => {
