@@ -403,7 +403,9 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "hari_penggunaan_terakhir": last_day,
             "tanggal_mulai_produksi": tanggal_produksi.isoformat() if tanggal_produksi else None,
             "lead_time_proses_hari": lead_time,
-            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,\n            "volume_larutan_liter_per_ha": volume_ha_event,\n            "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
+            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
+            "volume_larutan_liter_per_ha": volume_ha_event,
+            "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
             "rasio_konsentrat_air": rasio,
             "konsentrat_per_aplikasi_liter": konsentrat_per_aplikasi,
             "total_konsentrat_terjadwal_liter": total_konsentrat,
@@ -1236,15 +1238,22 @@ def susun_pesan(s: Session, ps: PengaturanNotif) -> Optional[str]:
     out = [f"🌾 Platform Rojokoyo — {hari.strftime('%d/%m/%Y')}"]
     for k, judul in (("terlambat", "⚠ Terlambat"), ("hari_ini", "📌 Hari ini"), ("besok", "📅 Besok")):
         if grup[k]:
-            out.append(f"\n{judul} ({len(grup[k])})")
+            out.append(f"
+{judul} ({len(grup[k])})")
             out += grup[k][:10]
             if len(grup[k]) > 10:
                 out.append(f"…dan {len(grup[k]) - 10} lainnya")
-    out.append(f"\nBuka: {APP_URL}/agenda")
-    return "\n".join(out)
+    out.append(f"
+Buka: {APP_URL}/agenda")
+    return "
+".join(out)
 
 
-BANTUAN = "Perintah:\n/hariini - kirim agenda sekarang\n/stop - putuskan Telegram dari akun\n\nPengaturan jam kirim ada di aplikasi (menu Notifikasi)."
+BANTUAN = "Perintah:
+/hariini - kirim agenda sekarang
+/stop - putuskan Telegram dari akun
+
+Pengaturan jam kirim ada di aplikasi (menu Notifikasi)."
 
 
 def tangani_pesan(chat_id: int, teks: str):
@@ -1266,7 +1275,9 @@ def tangani_pesan(chat_id: int, teks: str):
             ps.chat_id, ps.kode_tautan, ps.kode_dibuat = chat_id, None, None
             s.add(ps)
             s.commit()
-            kirim_telegram(chat_id, "✅ Terhubung! Atur jam dan isi pengingat di aplikasi.\n\n" + BANTUAN)
+            kirim_telegram(chat_id, "✅ Terhubung! Atur jam dan isi pengingat di aplikasi.
+
+" + BANTUAN)
             return
         ps = s.exec(select(PengaturanNotif).where(PengaturanNotif.chat_id == chat_id)).first()
         if not ps:
