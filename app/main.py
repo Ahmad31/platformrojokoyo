@@ -237,20 +237,44 @@ def seed_data():
                 )
                 langkah_hasil = []
                 langkah_master_by_key = {
-                    (l["fase"].strip().lower(), l["hari"]): l["tugas"]
+                    (l["fase"].strip().lower(), l["hari"]): l
                     for l in langkah_baru_master
+                }
+                fase_lama_ke_baru = {
+                    "siram jlf 1:20": "evaluasi kebutuhan nutrisi (jlf)",
+                    "semprot js + jhs + jwa": "pemantauan hama dan penyakit",
                 }
                 for langkah in langkah_lama:
                     fase = str(langkah.get("fase", "")).strip().lower()
                     tugas = str(langkah.get("tugas", ""))
+                    hari = langkah.get("hari")
                     if fase == "produksi input jadam" and (
                         tugas.startswith("Mulai kultur JMS")
                         or tugas.startswith("Mulai JMS")
                     ):
                         continue
-                    teks_master = langkah_master_by_key.get((fase, langkah.get("hari")))
-                    if teks_master and ("JMS encer" in tugas or "JMS 1:20" in tugas):
-                        langkah = {**langkah, "tugas": teks_master}
+
+                    fase_baru = fase_lama_ke_baru.get(fase)
+                    if fase_baru:
+                        pengganti = langkah_master_by_key.get((fase_baru, hari))
+                        if pengganti:
+                            langkah = {**pengganti}
+                        # Aktivitas lama diganti satu tugas pemantauan pada hari acuan.
+                        if pengganti:
+                            langkah_hasil.append({**pengganti})
+                        continue
+
+                    teks_lama_tidak_berlaku = (
+                        "JMS encer" in tugas
+                        or "JMS 1:20" in tugas
+                        or "JLF 1:20" in tugas
+                        or "interval 7-10 hari" in tugas
+                        or "Lanjutkan JLF tiap 10 hari" in tugas
+                    )
+                    if teks_lama_tidak_berlaku:
+                        pengganti = langkah_master_by_key.get((fase, hari))
+                        if pengganti:
+                            langkah = {**pengganti}
                     if fase == "semai" and "JMS encer" in tugas and teks_semai_baru:
                         langkah = {**langkah, "tugas": teks_semai_baru}
                     if fase == "pindah tanam" and "JMS encer" in tugas and teks_pindah_baru:
@@ -300,8 +324,27 @@ def seed_data():
                     "hari_pertama": 20, "ulang_hari": 0,
                     "hari_terakhir": 20, "mode": "terjadwal",
                 }
-                if kunci in ("cabai_rawit", "tomat") and jadwal_lama == jadwal_default_lama:
+                jadwal_fase_lama = {
+                    "fases": [
+                        {"fase": "Persiapan tanah sebelum pindah tanam", "hari_pertama": 20,
+                         "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+                        {"fase": "Perlakuan akar bibit (opsional)", "hari_pertama": 30,
+                         "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+                    ]
+                }
+                jadwal_jlf_lama = {
+                    "cabai_rawit": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 150, "mode": "terjadwal"},
+                    "tomat": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 140, "mode": "terjadwal"},
+                    "kangkung": {"hari_pertama": 21, "ulang_hari": 7, "hari_terakhir": 35, "mode": "terjadwal"},
+                }
+                berubah = False
+                if kunci in ("cabai_rawit", "tomat") and jadwal_lama in (jadwal_default_lama, jadwal_fase_lama):
                     aplikasi["JMS"] = profil["aplikasi"]["JMS"]
+                    berubah = True
+                if aplikasi.get("JLF") == jadwal_jlf_lama.get(kunci):
+                    aplikasi["JLF"] = profil["aplikasi"]["JLF"]
+                    berubah = True
+                if berubah:
                     row.data = {**row.data, "aplikasi": aplikasi}
                     s.add(row)
         for k, (v, ket) in PARAMS_DEFAULT.items():
