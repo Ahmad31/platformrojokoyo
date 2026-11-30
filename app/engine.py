@@ -31,6 +31,10 @@ def analisis(luas_m2: float, sumber_air: str, tanggal_mulai: date, crop: dict, p
          "fase": l["fase"], "tugas": l["tugas"], "ulang_hari": l.get("ulang_hari", 0),
          "sampai_tanggal": (tanggal_mulai + timedelta(days=l.get("sampai_hari", 0))).isoformat()}
         for l in sorted(crop["langkah"], key=lambda x: x["hari"])
+        # Produksi/pemeriksaan JADAM dijadwalkan dari planner berdasarkan lead time,
+        # bukan sebagai langkah generik pada hari ke-0 di master tanaman.
+        if str(l.get("fase", "")).strip().lower()
+        not in ("produksi input jadam", "pemeriksaan input jadam")
     ]
 
     # 3. Hasil panen & biaya benih: dari populasi nyata (kalkulator bibit) bila tersedia
