@@ -21,7 +21,7 @@ export default function ManajemenJadam() {
 
   const muat = useCallback(async () => {
     try {
-      const [bs, aps, rp] = await Promise.all([
+      const [bs, aps, rp, ev] = await Promise.all([
         api<any[]>(`/proyek/${id}/jadam/batch`),
         api<any[]>(`/proyek/${id}/jadam/aplikasi`),
         api<any>(`/proyek/${id}/jadam/rencana`),
