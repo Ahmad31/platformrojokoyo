@@ -216,11 +216,44 @@ def seed_data():
                 d = {k: v for k, v in c.items() if k not in ("nama", "jenis")}
                 d["langkah"] = langkah_dict(c)
                 s.add(Tanaman(kunci=kunci, nama=c["nama"], jenis=c["jenis"], data=d))
-        for kunci, c in CROPS.items():  # upgrade data lama yang belum punya jadwal berulang
+        for kunci, c in CROPS.items():  # upgrade master tanaman secara konservatif
             t = s.get(Tanaman, kunci)
-            if t and not any("ulang_hari" in l for l in t.data.get("langkah", [])):
-                t.data = {**t.data, "langkah": langkah_dict(c)}
-                s.add(t)
+            if t:
+                data_tanaman_lama = dict(t.data)
+                langkah_lama = list(data_tanaman_lama.get("langkah", []))
+                if not any("ulang_hari" in l for l in langkah_lama):
+                    langkah_lama = langkah_dict(c)
+
+                # Migrasi hanya teks lama yang diketahui keliru; jangan menimpa
+                # penyesuaian master lain yang mungkin sudah dibuat administrator.
+                langkah_baru_master = langkah_dict(c)
+                teks_semai_baru = next(
+                    (l["tugas"] for l in langkah_baru_master if l["fase"].lower() == "semai"),
+                    None,
+                )
+                teks_pindah_baru = next(
+                    (l["tugas"] for l in langkah_baru_master if l["fase"].lower() == "pindah tanam"),
+                    None,
+                )
+                langkah_hasil = []
+                for langkah in langkah_lama:
+                    fase = str(langkah.get("fase", "")).strip().lower()
+                    tugas = str(langkah.get("tugas", ""))
+                    if fase == "produksi input jadam" and (
+                        tugas.startswith("Mulai kultur JMS")
+                        or tugas.startswith("Mulai JMS")
+                    ):
+                        continue
+                    if fase == "semai" and "JMS encer" in tugas and teks_semai_baru:
+                        langkah = {**langkah, "tugas": teks_semai_baru}
+                    if fase == "pindah tanam" and "JMS encer" in tugas and teks_pindah_baru:
+                        langkah = {**langkah, "tugas": teks_pindah_baru}
+                    langkah_hasil.append(langkah)
+
+                if langkah_hasil != langkah_lama:
+                    data_tanaman_lama["langkah"] = langkah_hasil
+                    t.data = data_tanaman_lama
+                    s.add(t)
             if t and "tanam" not in t.data:  # upgrade: parameter tanam & bibit
                 t.data = {**t.data, "tanam": c["tanam"]}
                 s.add(t)
@@ -236,8 +269,22 @@ def seed_data():
                 s.add(JadamMasterConfig(kunci=key, data=profil))
         for kunci, profil in JADAM_KALIBRASI_TANAMAN.items():
             key = f"tanaman:{kunci}"
-            if not s.get(JadamMasterConfig, key):
+            row = s.get(JadamMasterConfig, key)
+            if not row:
                 s.add(JadamMasterConfig(kunci=key, data=profil))
+            else:
+                # Migrasikan hanya jadwal JMS default lama yang persis cocok;
+                # jangan menimpa konfigurasi yang telah disesuaikan admin.
+                aplikasi = dict(row.data.get("aplikasi", {}))
+                jadwal_lama = aplikasi.get("JMS")
+                jadwal_default_lama = {
+                    "hari_pertama": 20, "ulang_hari": 0,
+                    "hari_terakhir": 20, "mode": "terjadwal",
+                }
+                if kunci in ("cabai_rawit", "tomat") and jadwal_lama == jadwal_default_lama:
+                    aplikasi["JMS"] = profil["aplikasi"]["JMS"]
+                    row.data = {**row.data, "aplikasi": aplikasi}
+                    s.add(row)
         for k, (v, ket) in PARAMS_DEFAULT.items():
             if not s.get(Parameter, k):
                 s.add(Parameter(kunci=k, nilai=v, keterangan=ket))
