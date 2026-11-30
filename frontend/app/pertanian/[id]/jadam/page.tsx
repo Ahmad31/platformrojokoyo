@@ -15,8 +15,6 @@ export default function ManajemenJadam() {
   const [rencana, setRencana] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [kal, setKal] = useState({ liter_per_1000m2: "100", jumlah_aplikasi: "1" });
-  const [hasilKal, setHasilKal] = useState<any>(null);
   const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
   const [a, setA] = useState({ batch_id: "", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
 
@@ -39,7 +37,8 @@ export default function ManajemenJadam() {
       await api(`/proyek/${id}/jadam/batch`, { method: "POST", body: JSON.stringify({
         ...b, volume_liter: Number(b.volume_liter),
         tanggal_produksi: b.tanggal_produksi || null,
-        perkiraan_siap: b.perkiraan_siap || null
+        perkiraan_siap: b.perkiraan_siap || null,
+        batas_pakai: b.batas_pakai || null
       }) });
       setB({ ...b, nama_batch: "", catatan: "" }); await muat();
     } catch (e: any) { setErr(e.message); }
@@ -70,14 +69,6 @@ export default function ManajemenJadam() {
       setA({ ...a, volume_liter: "5", hasil_pengamatan: "", catatan: "" }); await muat();
     } catch (e: any) { setErr(e.message); }
     finally { setBusy(false); }
-  };
-
-  const hitungKebutuhan = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr(""); setHasilKal(null);
-    try {
-      const hasil = await api<any>(`/proyek/${id}/jadam/kebutuhan?liter_per_1000m2=${encodeURIComponent(kal.liter_per_1000m2)}&jumlah_aplikasi=${encodeURIComponent(kal.jumlah_aplikasi)}`);
-      setHasilKal(hasil);
-    } catch (e: any) { setErr(e.message); }
   };
 
   const siap = batch.filter((x) => x.status === "siap_digunakan");
@@ -112,19 +103,6 @@ export default function ManajemenJadam() {
           finally { setBusy(false); }
         }}>Perbarui rencana dari Data Master</button>
       </div>}
-
-      <div className="card">
-        <h3>Kalkulator volume larutan berdasarkan luas</h3>
-        <p className="muted">Masukkan volume larutan hasil kalibrasi alat untuk 1.000 m². Kalkulator ini menghitung volume kerja, bukan dosis konsentrat.</p>
-        <form onSubmit={hitungKebutuhan}>
-          <label>Volume larutan per 1.000 m² (liter)</label>
-          <input type="number" min="0.1" step="0.1" required value={kal.liter_per_1000m2} onChange={(e) => setKal({ ...kal, liter_per_1000m2: e.target.value })} />
-          <label>Jumlah aplikasi</label>
-          <input type="number" min="1" max="100" step="1" required value={kal.jumlah_aplikasi} onChange={(e) => setKal({ ...kal, jumlah_aplikasi: e.target.value })} />
-          <button type="submit">Hitung kebutuhan</button>
-        </form>
-        {hasilKal && <p><b>{hasilKal.volume_per_aplikasi_liter} L per aplikasi · {hasilKal.total_volume_liter} L total</b><br/><span className="muted">{hasilKal.luas_m2} m² × {hasilKal.jumlah_aplikasi} aplikasi. {hasilKal.catatan}</span></p>}
-      </div>
 
       <div className="card">
         <h3>1. Catat produksi batch</h3>
