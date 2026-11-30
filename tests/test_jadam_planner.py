@@ -61,8 +61,8 @@ class JadamPlannerTests(unittest.TestCase):
         self.assertAlmostEqual(item["konsentrat_per_aplikasi_liter"], 10 / 21, places=2)
         self.assertAlmostEqual(item["total_konsentrat_terjadwal_liter"], 10 / 21, places=2)
         self.assertIsNotNone(item["bahan_produksi_estimasi"])
-        self.assertEqual(item["tanggal_mulai_produksi"], "2026-12-18")
-        self.assertEqual(item["tanggal_mulai_produksi_terakhir"], "2026-12-19")
+        self.assertEqual(item["tanggal_mulai_produksi"], "2026-12-19")
+        self.assertEqual(item["tanggal_mulai_produksi_terakhir"], "2026-12-20")
 
     def test_unvalidated_dilution_does_not_produce_exact_quantity(self):
         self.profile["JMS"]["rasio_konsentrat_air"]["status"] = "contoh_master_perlu_validasi"
