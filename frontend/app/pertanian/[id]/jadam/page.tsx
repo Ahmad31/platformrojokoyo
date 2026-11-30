@@ -12,6 +12,7 @@ export default function ManajemenJadam() {
   const { id } = useParams<{ id: string }>();
   const [batch, setBatch] = useState<any[]>([]);
   const [aplikasi, setAplikasi] = useState<any[]>([]);
+  const [rencana, setRencana] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [kal, setKal] = useState({ liter_per_1000m2: "100", jumlah_aplikasi: "1" });
@@ -21,11 +22,12 @@ export default function ManajemenJadam() {
 
   const muat = useCallback(async () => {
     try {
-      const [bs, aps] = await Promise.all([
+      const [bs, aps, rp] = await Promise.all([
         api<any[]>(`/proyek/${id}/jadam/batch`),
-        api<any[]>(`/proyek/${id}/jadam/aplikasi`)
+        api<any[]>(`/proyek/${id}/jadam/aplikasi`),
+        api<any>(`/proyek/${id}/jadam/rencana`)
       ]);
-      setBatch(bs); setAplikasi(aps); setErr("");
+      setBatch(bs); setAplikasi(aps); setRencana(rp); setErr("");
     } catch (e: any) { setErr(e.message); }
   }, [id]);
 
@@ -85,6 +87,22 @@ export default function ManajemenJadam() {
       <h2>Manajemen input JADAM</h2>
       <p className="muted">Catat produksi per batch, pemeriksaan mutu, dan penggunaan input. Aplikasi tidak menetapkan umur simpan universal: isi tanggal siap dan batas pakai berdasarkan bahan, proses, kondisi simpan, serta pemeriksaan aktual.</p>
       {err && <p className="err">{err}</p>}
+
+      {rencana && <div className="card">
+        <h3>Rencana JADAM otomatis untuk proyek</h3>
+        <p className="muted">{rencana.proyek.tanaman} · {rencana.proyek.luas_m2} m² · mulai {rencana.proyek.tanggal_mulai}</p>
+        <p className="muted">{rencana.dasar_perhitungan}</p>
+        {rencana.input.length === 0 ? <p className="muted">Belum ada input JADAM pada data master tanaman ini.</p> : <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Input</th><th>Estimasi master</th><th>Rencana</th><th>Fase / jadwal penggunaan</th></tr></thead>
+          <tbody>{rencana.input.map((x: any, i: number) => <tr key={x.kode + i}>
+            <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td>
+            <td>{x.jumlah_indikatif} {x.satuan}</td>
+            <td>{x.status_rencana === "kondisional" ? "Kondisional" : "Direncanakan"}<div className="muted">{x.tanggal_target_produksi || "Belum ada tanggal produksi"}</div></td>
+            <td>{x.tahap_penggunaan}<div className="muted">{x.jadwal_penggunaan_master?.map((j: any) => `${j.tanggal}: ${j.tugas}${j.ulang_hari ? ` (ulang ${j.ulang_hari} hari)` : ""}`).join(" · ") || x.catatan_master}</div></td>
+          </tr>)}</tbody>
+        </table></div>}
+        <ul>{rencana.aturan.map((x: string) => <li key={x}>{x}</li>)}</ul>
+      </div>}
 
       <div className="card">
         <h3>Kalkulator volume larutan berdasarkan luas</h3>
