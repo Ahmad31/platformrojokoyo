@@ -881,73 +881,110 @@ class BiayaIn(SQLModel):
 
 
 def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
-    """Buat checklist dari langkah kerja (termasuk jadwal berulang) saat pertama kali dibuka."""
+    """Buat checklist tanaman dan sinkronkan tugas JADAM dengan rencana aktif.
+
+    Tugas JADAM generik dari master tanaman sengaja dilewati karena tanggalnya
+    harus mengikuti tanggal penggunaan dan lead time masing-masing input.
+    Tugas terbuka disesuaikan saat rencana berubah; tugas selesai tetap menjadi
+    riwayat dan tidak pernah dipindahkan atau dihapus oleh sinkronisasi.
+    """
     q = select(Tugas).where(Tugas.proyek_id == p.id)
     if reset:
         for x in session.exec(q).all():
             session.delete(x)
         session.commit()
+
     if not session.exec(q).first():
-        t = session.get(Tanaman, p.nama_tanaman)
-        if t:
+        tanaman = session.get(Tanaman, p.nama_tanaman)
+        if tanaman:
+            crop = crop_dict(tanaman)
             item = []
-            crop = crop_dict(t)
-            for l in crop["langkah"]:
-                ulang, sampai = l.get("ulang_hari", 0), l.get("sampai_hari", 0)
-                hari_list = range(l["hari"], sampai + 1, ulang) if ulang > 0 and sampai > l["hari"] else [l["hari"]]
-                item += [(h, l["fase"], l["tugas"]) for h in hari_list]
+            for langkah in crop["langkah"]:
+                fase = str(langkah.get("fase", "")).strip().lower()
+                if fase in ("produksi input jadam", "pemeriksaan input jadam"):
+                    continue
+                ulang = langkah.get("ulang_hari", 0)
+                sampai = langkah.get("sampai_hari", 0)
+                hari_list = (
+                    range(langkah["hari"], sampai + 1, ulang)
+                    if ulang > 0 and sampai > langkah["hari"]
+                    else [langkah["hari"]]
+                )
+                item.extend((h, langkah["fase"], langkah["tugas"]) for h in hari_list)
 
-            # Tambahkan tugas produksi/pemeriksaan JADAM hanya bila lead time telah dikonfigurasi.
-            rencana = pastikan_rencana_jadam(session, p, crop)
-            for input_jadam in rencana.get("input", []):
-                if input_jadam.get("tanggal_mulai_produksi"):
-                    tanggal_prod = date.fromisoformat(input_jadam["tanggal_mulai_produksi"])
-                    hari_prod = (tanggal_prod - p.tanggal_mulai).days
-                    item.append((hari_prod, "Produksi input JADAM", f"Mulai produksi {input_jadam['kode']} sesuai resep dan volume rencana"))
-                    if input_jadam.get("tanggal_penggunaan_pertama"):
-                        tanggal_cek = date.fromisoformat(input_jadam["tanggal_penggunaan_pertama"])
-                        hari_cek = (tanggal_cek - p.tanggal_mulai).days
-                        item.append((hari_cek, "Pemeriksaan input JADAM", f"Periksa kesiapan dan mutu batch {input_jadam['kode']} sebelum digunakan"))
-
-            for i, (h, fase, desk) in enumerate(sorted(item, key=lambda x: x[0])):
-                session.add(Tugas(proyek_id=p.id, urutan=i, tanggal=p.tanggal_mulai + timedelta(days=h),
-                                  fase=fase, deskripsi=desk))
+            for i, (hari, fase, deskripsi) in enumerate(sorted(item, key=lambda x: x[0])):
+                session.add(Tugas(
+                    proyek_id=p.id, urutan=i,
+                    tanggal=p.tanggal_mulai + timedelta(days=hari),
+                    fase=fase, deskripsi=deskripsi
+                ))
             try:
                 session.commit()
-            except IntegrityError:  # request lain sudah membuatnya
+            except IntegrityError:
                 session.rollback()
 
-    # Backfill tugas JADAM untuk proyek lama yang checklist-nya sudah pernah dibuat.
     tanaman = session.get(Tanaman, p.nama_tanaman)
     if tanaman:
         rencana = pastikan_rencana_jadam(session, p, crop_dict(tanaman))
-        existing = session.exec(q).all()
-        existing_keys = {(x.fase, x.deskripsi) for x in existing}
-        next_order = max((x.urutan for x in existing), default=-1) + 1
-        tambahan = []
+        desired = {}
         for input_jadam in rencana.get("input", []):
             tanggal_prod = input_jadam.get("tanggal_mulai_produksi")
             tanggal_pakai = input_jadam.get("tanggal_penggunaan_pertama")
-            if tanggal_prod:
-                specs = [
-                    (date.fromisoformat(tanggal_prod), "Produksi input JADAM",
-                     f"Mulai produksi {input_jadam['kode']} sesuai resep dan volume rencana"),
-                    (date.fromisoformat(tanggal_pakai), "Pemeriksaan input JADAM",
-                     f"Periksa kesiapan dan mutu batch {input_jadam['kode']} sebelum digunakan"),
-                ] if tanggal_pakai else [
-                    (date.fromisoformat(tanggal_prod), "Produksi input JADAM",
-                     f"Mulai produksi {input_jadam['kode']} sesuai resep dan volume rencana")
-                ]
-                for tanggal_tugas, fase, deskripsi in specs:
-                    if (fase, deskripsi) not in existing_keys:
-                        tambahan.append(Tugas(
-                            proyek_id=p.id, urutan=next_order,
-                            tanggal=tanggal_tugas, fase=fase, deskripsi=deskripsi
-                        ))
-                        existing_keys.add((fase, deskripsi))
-                        next_order += 1
-        if tambahan:
-            session.add_all(tambahan)
+            kode = input_jadam.get("kode")
+            if not tanggal_prod or not kode:
+                continue
+            produksi_desc = f"Mulai produksi {kode} sesuai resep dan volume rencana"
+            desired[("Produksi input JADAM", produksi_desc)] = date.fromisoformat(tanggal_prod)
+            if tanggal_pakai:
+                cek_desc = f"Periksa kesiapan dan mutu batch {kode} sebelum digunakan"
+                desired[("Pemeriksaan input JADAM", cek_desc)] = date.fromisoformat(tanggal_pakai)
+
+        existing = session.exec(q).all()
+        matched = set()
+        to_delete = []
+        for tugas in existing:
+            fase = tugas.fase.strip().lower()
+            is_jadam_phase = fase in ("produksi input jadam", "pemeriksaan input jadam")
+            is_generated = tugas.deskripsi.startswith("Mulai produksi ") or tugas.deskripsi.startswith(
+                "Periksa kesiapan dan mutu batch "
+            )
+            key = (tugas.fase, tugas.deskripsi)
+
+            # Hapus hanya tugas JADAM lama yang generik dan belum dikerjakan.
+            if is_jadam_phase and not is_generated:
+                if not tugas.selesai:
+                    to_delete.append(tugas)
+                continue
+
+            if is_jadam_phase and is_generated:
+                if key not in desired:
+                    if not tugas.selesai:
+                        to_delete.append(tugas)
+                    continue
+                matched.add(key)
+                # Tanggal tugas yang sudah selesai adalah catatan historis.
+                if not tugas.selesai and tugas.tanggal != desired[key]:
+                    tugas.tanggal = desired[key]
+                    session.add(tugas)
+
+        for tugas in to_delete:
+            session.delete(tugas)
+
+        next_order = max((x.urutan for x in existing), default=-1) + 1
+        for key, tanggal in desired.items():
+            if key in matched:
+                continue
+            fase, deskripsi = key
+            session.add(Tugas(
+                proyek_id=p.id, urutan=next_order, tanggal=tanggal,
+                fase=fase, deskripsi=deskripsi
+            ))
+            next_order += 1
+
+        if to_delete or desired or any(
+            not x.selesai and (x.fase, x.deskripsi) in desired and x.tanggal != desired[(x.fase, x.deskripsi)]
+            for x in existing
+        ):
             session.commit()
 
     return session.exec(q.order_by(Tugas.tanggal, Tugas.urutan)).all()
