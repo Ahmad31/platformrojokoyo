@@ -1053,6 +1053,9 @@ def proyeksi_inventori_jadam(user: User = Depends(user_aktif), session: Session 
             if kekurangan > 0:
                 kekurangan_total += kekurangan
                 tanggal_kritis = tanggal_text
+                # Kebutuhan yang tidak terpenuhi dicatat sebagai defisit; jangan
+                # menghitung ulang defisit lama sebagai kebutuhan baru di tanggal berikutnya.
+                saldo = 0.0
             tanggal_mulai_produksi = (
                 (tanggal - timedelta(days=int(lead_max))).isoformat()
                 if lead_max is not None else None
