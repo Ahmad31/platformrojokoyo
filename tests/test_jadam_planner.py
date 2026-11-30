@@ -61,6 +61,9 @@ class JadamPlannerTests(unittest.TestCase):
         self.assertAlmostEqual(item["konsentrat_per_aplikasi_liter"], 10 / 21, places=2)
         self.assertAlmostEqual(item["total_konsentrat_terjadwal_liter"], 10 / 21, places=2)
         self.assertIsNotNone(item["bahan_produksi_estimasi"])
+        self.assertEqual(item["jumlah_batch_penuh"], 1)
+        self.assertEqual(item["volume_produksi_batch_penuh_liter"], 500)
+        self.assertAlmostEqual(item["potensi_sisa_batch_liter"], 500 - 10 / 21, places=2)
         self.assertEqual(item["tanggal_mulai_produksi"], "2026-12-19")
         self.assertEqual(item["tanggal_mulai_produksi_terakhir"], "2026-12-20")
 
