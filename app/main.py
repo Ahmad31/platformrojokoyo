@@ -325,12 +325,25 @@ def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
             status_rencana = "direncanakan"
             tanggal_target = p.tanggal_mulai.isoformat()
             instruksi = "Volume adalah estimasi awal dari data master per hektare; validasi dosis, konsentrasi, dan kebutuhan aktual sebelum produksi."
+        langkah_terkait = []
+        for langkah in crop.get("langkah", []):
+            teks = (langkah.get("fase", "") + " " + langkah.get("tugas", "")).upper()
+            if jenis in teks or (jenis == "JWA" and "JWA" in teks):
+                hari = int(langkah.get("hari", 0))
+                langkah_terkait.append({
+                    "hari_ke": hari,
+                    "tanggal": (p.tanggal_mulai + timedelta(days=hari)).isoformat(),
+                    "fase": langkah.get("fase", ""),
+                    "tugas": langkah.get("tugas", ""),
+                    "ulang_hari": int(langkah.get("ulang_hari", 0)),
+                    "sampai_hari": int(langkah.get("sampai_hari", 0)),
+                })
         daftar.append({
             "kode": jenis, "nama": nama, "kategori": item.get("kategori"),
             "jumlah_indikatif": jumlah, "satuan": item.get("satuan", "liter"),
             "status_rencana": status_rencana, "tanggal_target_produksi": tanggal_target,
             "tahap_penggunaan": tahap, "catatan_master": item.get("catatan", ""),
-            "instruksi": instruksi,
+            "instruksi": instruksi, "jadwal_penggunaan_master": langkah_terkait,
         })
     return {
         "proyek": {"nama": nama_proyek, "luas_m2": p.luas_m2, "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
