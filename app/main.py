@@ -1153,7 +1153,18 @@ def hapus_batch_jadam(proyek_id: int, batch_id: int, user: User = Depends(user_a
 @app.get("/proyek/{proyek_id}/jadam/aplikasi")
 def daftar_aplikasi_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
-    return session.exec(select(JadamAplikasi).where(JadamAplikasi.proyek_id == proyek_id).order_by(JadamAplikasi.tanggal.desc(), JadamAplikasi.id.desc())).all()
+    rows = session.exec(select(JadamAplikasi).where(JadamAplikasi.proyek_id == proyek_id).order_by(JadamAplikasi.tanggal.desc(), JadamAplikasi.id.desc())).all()
+    hasil = []
+    for row in rows:
+        mutasi = session.exec(select(JadamMutasiStok).where(JadamMutasiStok.aplikasi_id == row.id)).first()
+        batch = session.get(JadamBatch, mutasi.batch_id) if mutasi else None
+        hasil.append({
+            **row.model_dump(),
+            "batch_id": batch.id if batch else None,
+            "nama_batch": batch.nama_batch if batch else None,
+            "volume_batch_liter": mutasi.volume_keluar_liter if mutasi else None,
+        })
+    return hasil
 
 
 @app.post("/proyek/{proyek_id}/jadam/aplikasi", status_code=201)
