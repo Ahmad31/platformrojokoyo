@@ -1008,6 +1008,28 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
         existing = session.exec(q).all()
         matched = set()
         to_delete = []
+
+        # Sinkronkan deskripsi checklist lama yang berasal dari template keliru.
+        # Hanya tugas yang belum selesai yang diperbarui; tugas selesai dipertahankan
+        # sebagai catatan historis.
+        langkah_master = crop_dict(tanaman).get("langkah", [])
+        deskripsi_baru = {
+            (str(l.get("fase", "")).strip().lower(), p.tanggal_mulai + timedelta(days=int(l.get("hari", 0)))): l.get("tugas", "")
+            for l in langkah_master
+        }
+        for tugas in existing:
+            fase_tugas = tugas.fase.strip().lower()
+            teks_tugas = str(tugas.deskripsi or "")
+            if (
+                not tugas.selesai
+                and fase_tugas == "semai"
+                and "media sekam + kompos + jms encer" in teks_tugas.lower()
+            ):
+                teks_baru = deskripsi_baru.get(("semai", tugas.tanggal))
+                if teks_baru:
+                    tugas.deskripsi = teks_baru
+                    session.add(tugas)
+
         for tugas in existing:
             fase = tugas.fase.strip().lower()
             is_jadam_phase = fase in ("produksi input jadam", "pemeriksaan input jadam")
