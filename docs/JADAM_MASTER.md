@@ -50,6 +50,30 @@ Angka resep merupakan referensi dari materi JADAM, bukan jaminan bahwa setiap ba
 
 Angka hari pada template adalah titik awal perencanaan, bukan rekomendasi universal untuk semua varietas, media, suhu, dan kondisi lahan. Sesuaikan tanggal pindah tanam dengan umur serta mutu bibit aktual.
 
+
+## Audit praktik JADAM pada rencana kerja tanaman
+
+Rencana kerja tanaman adalah kerangka budidaya yang menggabungkan praktik agronomi umum dan input JADAM; bukan berarti setiap langkah merupakan resep baku JADAM. Tanggal hari-ke pada template adalah titik pemeriksaan awal dan harus disesuaikan dengan fase tanaman aktual.
+
+### Prinsip penjadwalan input
+
+- **JMS / soil foundation:** tempatkan sebagai evaluasi pengelolaan biologi tanah sebelum pindah tanam dan pada fase pertumbuhan penting seperti menjelang pembungaan. Jangan otomatis menjadwalkan jumlah aplikasi atau volume yang sama untuk semua tanaman. Catat aplikasi hanya jika metode, kebutuhan, konsentrasi, dan volume sudah ditentukan melalui validasi lokal.
+- **Perlakuan benih/akar:** leaf mold water atau JMS encer dapat dipertimbangkan sebagai perlakuan opsional sesuai metode JADAM dan kondisi bibit. JMS bukan bahan wajib campuran media tray.
+- **JLF:** tidak ada satu formulasi atau rasio pengenceran universal. Evaluasi kebutuhan nutrisi berdasarkan bahan baku resep, kondisi tanaman, tanah, dan riwayat pemupukan. Aplikasi aktual harus dicatat; jangan membuat pengulangan otomatis setiap 7 hari tanpa dasar uji.
+- **JS dan JHS:** gunakan setelah identifikasi sasaran hama/penyakit dan pengamatan lapangan, bukan sebagai semprotan kalender otomatis. Uji campuran, konsentrasi, dan fitotoksisitas pada sebagian kecil tanaman terlebih dahulu.
+- **JWA:** bahan pembasah/pendukung. Gunakan hanya jika dibutuhkan dan kompatibel dengan larutan sasaran; bukan input wajib setiap kali penyemprotan.
+- **Kompos, mulsa, drainase, rotasi, pemangkasan, ajir, penyiraman, dan panen:** merupakan praktik agronomi umum yang mendukung sistem budidaya; bukan formula khusus JADAM. Sesuaikan dengan jenis tanaman, analisis tanah, iklim, dan kondisi kebun.
+
+### Perilaku Planner dan Checklist
+
+Mode `berdasarkan_pengamatan` menandai jendela evaluasi, bukan perintah untuk melakukan aplikasi otomatis. Sistem tidak menghitung kebutuhan stok atau produksi batch dari fase tersebut sampai operator mencatat aplikasi aktual dan parameter sudah tervalidasi. Mode `pendamping_aplikasi` untuk JWA juga tidak membuat aplikasi mandiri.
+
+Migrasi database memperbarui tugas terbuka dari template lama yang menjadwalkan JLF atau pestisida secara rutin. Tugas yang sudah selesai tetap disimpan sebagai riwayat. Setelah pembaruan master, snapshot proyek perlu diperbarui dari halaman Manajemen JADAM agar rencana input ikut memakai konfigurasi baru.
+
+### Batas validasi
+
+JADAM memberi kerangka pengelolaan tanah dan input, tetapi tidak menetapkan bahwa satu jadwal, konsentrasi, atau volume berlaku untuk semua varietas dan kondisi lahan. Nilai kalibrasi tetap `null` sampai ada pengukuran dan uji lapangan. Gunakan label produk, SOP, SDS, dan operator terlatih untuk input yang mengandung bahan korosif seperti NaOH atau KOH.
+
 ## Kalibrasi lapangan
 
 1. Pilih area ukur yang diketahui luasnya.
