@@ -14,6 +14,7 @@ export default function ManajemenJadam() {
   const [aplikasi, setAplikasi] = useState<any[]>([]);
   const [rencana, setRencana] = useState<any>(null);
   const [evaluasi, setEvaluasi] = useState<any>(null);
+  const [ringkasanStok, setRingkasanStok] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
@@ -21,13 +22,14 @@ export default function ManajemenJadam() {
 
   const muat = useCallback(async () => {
     try {
-      const [bs, aps, rp, ev] = await Promise.all([
+      const [bs, aps, rp, ev, stok] = await Promise.all([
         api<any[]>(`/proyek/${id}/jadam/batch`),
         api<any[]>(`/proyek/${id}/jadam/aplikasi`),
         api<any>(`/proyek/${id}/jadam/rencana`),
-        api<any>(`/proyek/${id}/jadam/evaluasi`)
+        api<any>(`/proyek/${id}/jadam/evaluasi`),
+        api<any>(`/proyek/${id}/jadam/ringkasan-stok`)
       ]);
-      setBatch(bs); setAplikasi(aps); setRencana(rp); setEvaluasi(ev); setErr("");
+      setBatch(bs); setAplikasi(aps); setRencana(rp); setEvaluasi(ev); setRingkasanStok(stok); setErr("");
     } catch (e: any) { setErr(e.message); }
   }, [id]);
 
@@ -88,16 +90,29 @@ export default function ManajemenJadam() {
         <p><b>Status kalibrasi:</b> {rencana.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi untuk seluruh aplikasi" : rencana.kalibrasi.status === "terkalibrasi_per_input" ? "Terkalibrasi per input/fase" : "Belum terkalibrasi"}</p>
         <p className="muted">{rencana.kalibrasi.panduan}</p>
         <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Input</th><th>Mode</th><th>Volume konsentrat</th><th>Bahan produksi (estimasi)</th><th>Waktu</th><th>Status resep</th></tr></thead>
+          <thead><tr><th>Input</th><th>Mode</th><th>Volume kerja</th><th>Konsentrat</th><th>Batch & bahan produksi</th><th>Waktu</th><th>Status resep</th></tr></thead>
           <tbody>{rencana.input.map((x: any) => <tr key={x.kode}>
             <td><b>{x.kode}</b><div className="muted">{x.nama}</div><div className="muted">{x.fungsi}</div></td>
-            <td>{x.mode === "terjadwal" ? "Terjadwal" : x.mode === "pendamping_aplikasi" ? "Pendamping" : "Berdasarkan pengamatan"}</td>
-            <td>{x.konsentrat_per_aplikasi_liter == null ? "Belum dapat dihitung" : `${x.konsentrat_per_aplikasi_liter} L/aplikasi`}<div className="muted">{x.total_konsentrat_terjadwal_liter == null ? "Total belum dihitung" : `Total ${x.total_konsentrat_terjadwal_liter} L`}</div></td>
-            <td>{x.bahan_produksi_estimasi?.map((b: any) => <div key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>) || "Menunggu kalibrasi dan resep tervalidasi"}</td>
-            <td>{x.tanggal_mulai_produksi ? `Mulai produksi: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">{x.tanggal_mulai_produksi_terakhir ? `Batas mulai terakhir: ${x.tanggal_mulai_produksi_terakhir}` : ""}</div><div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama}</div></td>
+            <td>{x.mode === "terjadwal" ? "Terjadwal" : x.mode === "pendamping_aplikasi" ? "Pendamping" : x.mode === "multi_fase" ? "Multi fase" : "Berdasarkan pengamatan"}</td>
+            <td>{x.estimasi_total_larutan_liter == null ? "Belum terhitung" : `${x.estimasi_total_larutan_liter} L total`}</td>
+            <td>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung" : `${x.total_konsentrat_terjadwal_liter} L total`}</td>
+            <td>{x.jumlah_batch_penuh == null ? "Menunggu kalibrasi / resep" : `${x.jumlah_batch_penuh} batch · ${x.volume_produksi_batch_penuh_liter} L`}{x.bahan_batch_penuh?.map((b: any) => <div className="muted" key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>)}</td>
+            <td>{x.tanggal_mulai_produksi ? `Produksi mulai: ${x.tanggal_mulai_produksi}` : "Tanggal produksi belum ditentukan"}<div className="muted">Penggunaan: {x.tanggal_penggunaan_pertama || "berdasarkan pengamatan"}</div></td>
             <td>{x.status_resep}<div className="muted">{x.sumber_referensi?.map((url: string) => <a key={url} href={url} target="_blank" rel="noreferrer">Sumber JADAM</a>)}</div></td>
           </tr>)}</tbody>
         </table></div>
+        {rencana.input.map((x: any) => x.detail_fase?.length > 1 && <details key={x.kode} style={{ marginTop: 10 }}>
+          <summary><b>{x.kode}</b> · rincian kebutuhan per fase</summary>
+          <div style={{ overflowX: "auto" }}><table>
+            <thead><tr><th>Fase</th><th>Jadwal</th><th>Volume/aplikasi</th><th>Total larutan</th><th>Total konsentrat</th></tr></thead>
+            <tbody>{x.detail_fase.map((fase: any, i: number) => <tr key={i}>
+              <td>{fase.fase}</td><td>{fase.mode} · hari {fase.hari_pertama}–{fase.hari_terakhir}<div className="muted">{fase.jumlah_aplikasi_terjadwal == null ? "Kondisional" : `${fase.jumlah_aplikasi_terjadwal} kali`}</div></td>
+              <td>{fase.volume_larutan_per_aplikasi_liter == null ? "Belum dikalibrasi" : `${fase.volume_larutan_per_aplikasi_liter} L`}</td>
+              <td>{fase.total_larutan_liter == null ? "—" : `${fase.total_larutan_liter} L`}</td>
+              <td>{fase.total_konsentrat_liter == null ? "—" : `${fase.total_konsentrat_liter} L`}</td>
+            </tr>)}</tbody>
+          </table></div>
+        </details>)}
         <p className="muted">{rencana.dasar_perhitungan}</p>
         {rencana.input.map((x: any) => x.jumlah_batch_penuh != null && <p className="muted" key={x.kode}><b>{x.kode}:</b> kebutuhan terhitung {x.total_konsentrat_terjadwal_liter} L; ekuivalen {x.jumlah_batch_penuh} batch penuh ({x.volume_produksi_batch_penuh_liter} L), potensi sisa {x.potensi_sisa_batch_liter} L. Bahan untuk batch penuh: {x.bahan_batch_penuh?.map((v: any) => `${v.bahan} ${v.jumlah} ${v.satuan}`).join(", ") || "belum ada resep tervalidasi"}.</p>)}
         <ul>{rencana.peringatan.map((x: string) => <li key={x}>{x}</li>)}</ul>
@@ -108,6 +123,22 @@ export default function ManajemenJadam() {
           finally { setBusy(false); }
         }}>Perbarui rencana dari Data Master</button>
       </div>}
+
+      <div className="card">
+        <h3>Rekomendasi produksi berdasarkan stok</h3>
+        <p className="muted">Kebutuhan rencana dibandingkan dengan stok batch yang sudah dinyatakan layak dan masih dapat digunakan.</p>
+        {!ringkasanStok || !ringkasanStok.per_input?.length ? <p className="muted">Ringkasan stok belum tersedia.</p> : <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Input</th><th>Kebutuhan</th><th>Stok layak</th><th>Kekurangan</th><th>Produksi disarankan</th><th>Status</th></tr></thead>
+          <tbody>{ringkasanStok.per_input.map((x: any) => <tr key={x.kode}>
+            <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td>
+            <td>{x.kebutuhan_konsentrat_liter == null ? "Belum dapat dihitung" : `${x.kebutuhan_konsentrat_liter} L`}</td>
+            <td>{x.stok_layak_tersedia_liter} L</td>
+            <td>{x.kekurangan_liter == null ? "—" : `${x.kekurangan_liter} L`}</td>
+            <td>{x.jumlah_batch_tambahan == null ? "Belum dapat dihitung" : `${x.jumlah_batch_tambahan} batch · ${x.volume_produksi_disarankan_liter ?? 0} L`}{x.bahan_produksi_disarankan?.map((b: any) => <div className="muted" key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>)}</td>
+            <td>{x.status === "stok_mencukupi" ? "Stok mencukupi" : x.status === "perlu_produksi" ? "Perlu produksi" : x.status === "resep_batch_belum_tersedia" ? "Resep/batch belum tersedia" : "Belum dapat dihitung"}</td>
+          </tr>)}</tbody>
+        </table></div>}
+      </div>
 
       <div className="card">
         <h3>1. Catat produksi batch</h3>
@@ -191,10 +222,14 @@ export default function ManajemenJadam() {
         {!evaluasi || evaluasi.per_input.length === 0 ? <p className="muted">Belum ada data aplikasi untuk dievaluasi.</p> : <>
           <p className="muted">{evaluasi.catatan}</p>
           <div style={{ overflowX: "auto" }}><table>
-            <thead><tr><th>Input</th><th>Jumlah aplikasi</th><th>Konsentrat keluar</th><th>Larutan kerja</th><th>Aplikasi terakhir</th></tr></thead>
+            <thead><tr><th>Input</th><th>Aplikasi</th><th>Rencana larutan</th><th>Realisasi larutan</th><th>Selisih</th><th>Realisasi konsentrat</th><th>Aplikasi terakhir</th></tr></thead>
             <tbody>{evaluasi.per_input.map((x: any) => <tr key={x.jenis}>
               <td><b>{x.jenis}</b></td><td>{x.jumlah_aplikasi}</td>
-              <td>{x.total_konsentrat_keluar_liter} L</td><td>{x.total_larutan_kerja_liter} L</td><td>{x.tanggal_aplikasi_terakhir || "—"}</td>
+              <td>{x.rencana_larutan_kerja_liter == null ? "—" : `${x.rencana_larutan_kerja_liter} L`}</td>
+              <td>{x.total_larutan_kerja_liter} L<div className="muted">{x.persentase_realisasi_larutan == null ? "Persentase belum tersedia" : `${x.persentase_realisasi_larutan}% dari rencana`}</div></td>
+              <td>{x.selisih_larutan_kerja_liter == null ? "—" : `${x.selisih_larutan_kerja_liter} L`}</td>
+              <td>{x.total_konsentrat_keluar_liter} L<div className="muted">Rencana: {x.rencana_konsentrat_liter == null ? "—" : `${x.rencana_konsentrat_liter} L`}</div></td>
+              <td>{x.tanggal_aplikasi_terakhir || "—"}</td>
             </tr>)}</tbody>
           </table></div>
           {evaluasi.per_input.map((x: any) => x.pengamatan.length > 0 && <div key={x.jenis}>
