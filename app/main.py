@@ -6,6 +6,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal, Optional
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import bcrypt
@@ -48,6 +49,26 @@ class Proyek(SQLModel, table=True):
     luas_m2: float
     sumber_air: str
     tanggal_mulai: date
+    data_lahan: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    jadwal_dikonfirmasi: bool = False
+    dibuat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class JadamBatchPusat(SQLModel, table=True):
+    """Batch input JADAM di satu gudang pusat per akun pengguna."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    jenis: str = Field(index=True)
+    resep_key: str = ""
+    nama_batch: str = ""
+    volume_liter: float = Field(gt=0)
+    tanggal_produksi: date
+    perkiraan_siap: Optional[date] = None
+    tanggal_siap: Optional[date] = None
+    batas_pakai: Optional[date] = None
+    status_mutu: str = "belum_diperiksa"
+    kondisi_simpan: str = ""
+    catatan: str = ""
     dibuat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -99,6 +120,30 @@ class ProyekIn(SQLModel):
     luas_m2: float = Field(gt=0)
     sumber_air: Literal["beli", "milik_sendiri"]
     tanggal_mulai: Optional[date] = None
+    data_lahan: dict = Field(default_factory=dict)
+    jadwal_dikonfirmasi: bool = False
+
+
+class RekomendasiProyekIn(SQLModel):
+    nama_tanaman: str
+    luas_m2: float = Field(gt=0)
+    sumber_air: Literal["beli", "milik_sendiri"]
+    tanggal_mulai: Optional[date] = None
+    data_lahan: dict = Field(default_factory=dict)
+
+
+class JadamBatchPusatIn(SQLModel):
+    jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
+    resep_key: str = Field(default="", max_length=100)
+    nama_batch: str = Field(default="", max_length=100)
+    volume_liter: float = Field(gt=0)
+    tanggal_produksi: date
+    perkiraan_siap: Optional[date] = None
+    tanggal_siap: Optional[date] = None
+    batas_pakai: Optional[date] = None
+    status_mutu: Literal["belum_diperiksa", "layak", "tidak_layak"] = "belum_diperiksa"
+    kondisi_simpan: str = Field(default="", max_length=300)
+    catatan: str = Field(default="", max_length=1000)
 
 
 # ---------- Util ----------
@@ -379,9 +424,21 @@ def admin_aktif(user: User = Depends(user_aktif)) -> User:
 
 
 # ---------- Aplikasi ----------
+def migrasi_schema():
+    """Tambahkan kolom baru secara kompatibel pada database SQLite lama."""
+    with engine.begin() as conn:
+        if DB_URL.startswith("sqlite"):
+            kolom = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(proyek)").fetchall()}
+            if "data_lahan" not in kolom:
+                conn.exec_driver_sql("ALTER TABLE proyek ADD COLUMN data_lahan JSON NOT NULL DEFAULT '{}'")
+            if "jadwal_dikonfirmasi" not in kolom:
+                conn.exec_driver_sql("ALTER TABLE proyek ADD COLUMN jadwal_dikonfirmasi BOOLEAN NOT NULL DEFAULT 0")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     SQLModel.metadata.create_all(engine)
+    migrasi_schema()
     seed_data()
     tasks = []
     if TELEGRAM_TOKEN:  # bot hanya aktif jika token diatur
@@ -423,6 +480,112 @@ def me(user: User = Depends(user_aktif)):
 @app.get("/master/tanaman")
 def daftar_tanaman(session: Session = Depends(get_session)):
     return [{"kunci": t.kunci, "nama": t.nama, "jenis": t.jenis} for t in session.exec(select(Tanaman)).all()]
+
+
+def susun_rekomendasi_jadwal(crop: dict, tanggal_mulai: date) -> dict:
+    """Susun tanggal semai/tanam dari master tanaman; petani tidak perlu menghitungnya."""
+    metode = (crop.get("tanam") or {}).get("metode", "semai")
+    langkah = crop.get("langkah", [])
+    langkah_semai = next(
+        (x for x in langkah if str(x.get("fase", "")).strip().lower() == "semai"),
+        None,
+    )
+    hari_persiapan = int(crop.get("hari_persiapan", 0))
+    tanggal_tanam = tanggal_mulai + timedelta(days=hari_persiapan)
+    tanggal_semai = (
+        tanggal_mulai + timedelta(days=int(langkah_semai.get("hari", 0)))
+        if metode == "semai" and langkah_semai else None
+    )
+    tanggal_panen = tanggal_tanam + timedelta(days=int(crop.get("hari_ke_panen", 0)))
+    tanggal_panen_selesai = tanggal_panen + timedelta(days=int(crop.get("durasi_panen", 0)))
+    return {
+        "tanggal_mulai_persiapan": tanggal_mulai.isoformat(),
+        "tanggal_semai": tanggal_semai.isoformat() if tanggal_semai else None,
+        "tanggal_tanam": tanggal_tanam.isoformat(),
+        "tanggal_pindah_tanam": tanggal_tanam.isoformat() if metode == "semai" else None,
+        "tanggal_panen_perdana": tanggal_panen.isoformat(),
+        "tanggal_panen_selesai": tanggal_panen_selesai.isoformat(),
+        "metode_tanam": metode,
+        "hari_persiapan": hari_persiapan,
+        "dasar": "Data master umur dan tahapan tanaman. Tanggal merupakan estimasi awal dan perlu dikonfirmasi berdasarkan kondisi bibit, cuaca, dan kesiapan lahan.",
+    }
+
+
+def analisis_kelengkapan_lahan(data_lahan: dict, sumber_air: str) -> dict:
+    """Menilai kelengkapan informasi, bukan mendiagnosis tanah tanpa pengujian."""
+    label = {
+        "lokasi": "Lokasi lahan",
+        "jenis_tanah": "Jenis/tekstur tanah",
+        "drainase": "Kondisi drainase",
+        "ph_tanah": "pH tanah hasil pengukuran",
+        "riwayat_tanaman": "Riwayat tanaman sebelumnya",
+    }
+    tersedia = ["Sumber air"] if sumber_air else []
+    kurang = []
+    for key, nama in label.items():
+        nilai = data_lahan.get(key)
+        if nilai not in (None, "", []):
+            tersedia.append(nama)
+        else:
+            kurang.append(nama)
+    return {
+        "status": "data_awal_lengkap" if not kurang else "data_awal",
+        "data_tersedia": tersedia,
+        "data_opsional_belum_tersedia": kurang,
+        "catatan": "Informasi ini membantu kalibrasi rekomendasi. Rojo Koyo tidak menyimpulkan pH, kesuburan, atau diagnosis tanah tanpa pengukuran/pengujian yang sesuai.",
+    }
+
+
+@app.post("/proyek/rekomendasi")
+def rekomendasi_proyek(data: RekomendasiProyekIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    tanaman = session.get(Tanaman, kunci_tanaman(data.nama_tanaman))
+    if not tanaman:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    mulai = data.tanggal_mulai or datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    crop = crop_dict(tanaman)
+    jadwal = susun_rekomendasi_jadwal(crop, mulai)
+    profil, kalibrasi = konfigurasi_jadam(session)
+    proyek_sementara = SimpleNamespace(
+        nama="Pratinjau rekomendasi",
+        nama_tanaman=tanaman.kunci,
+        luas_m2=data.luas_m2,
+        tanggal_mulai=mulai,
+    )
+    rencana_jadam = buat_rencana_jadam(proyek_sementara, crop, profil, kalibrasi)
+    batch_pusat = session.exec(
+        select(JadamBatchPusat).where(JadamBatchPusat.user_id == user.id)
+    ).all()
+    hari_ini = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    stok_siap = {}
+    for batch in batch_pusat:
+        layak = (
+            batch.status_mutu == "layak"
+            and batch.tanggal_siap is not None
+            and batch.tanggal_siap <= hari_ini
+            and (batch.batas_pakai is None or batch.batas_pakai >= hari_ini)
+        )
+        if layak:
+            stok_siap[batch.jenis] = round(stok_siap.get(batch.jenis, 0) + batch.volume_liter, 3)
+    pasokan = []
+    for item in rencana_jadam.get("input", []):
+        kebutuhan = item.get("total_konsentrat_terjadwal_liter")
+        tersedia = stok_siap.get(item["kode"], 0.0)
+        pasokan.append({
+            "kode": item["kode"],
+            "kebutuhan_siklus_liter": kebutuhan,
+            "stok_pusat_siap_liter": round(tersedia, 3),
+            "kekurangan_terhitung_liter": round(max(0, kebutuhan - tersedia), 3) if kebutuhan is not None else None,
+            "status": "perlu_dihitung" if kebutuhan is None else ("stok_mencukupi" if tersedia >= kebutuhan else "perlu_produksi"),
+            "catatan": "Kebutuhan belum dapat dihitung karena aturan aplikasi/kalibrasi masih kondisional atau belum tervalidasi." if kebutuhan is None else "Perbandingan kebutuhan siklus proyek dengan stok siap pakai di gudang pusat; belum memperhitungkan alokasi proyek lain.",
+        })
+    return {
+        "tanaman": {"kunci": tanaman.kunci, "nama": tanaman.nama, "jenis": tanaman.jenis},
+        "jadwal": jadwal,
+        "analisis_lahan": analisis_kelengkapan_lahan(data.data_lahan, data.sumber_air),
+        "rencana_jadam": rencana_jadam,
+        "pasokan_gudang_pusat": pasokan,
+        "catatan": "Rekomendasi awal berbasis data master tanaman dan informasi yang diberikan. Sistem belum menggunakan prakiraan cuaca mikro atau hasil uji laboratorium lahan.",
+    }
 
 
 def konfigurasi_jadam(session: Session) -> tuple[dict, dict]:
@@ -716,7 +879,9 @@ def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Sessi
         nama_tanaman=kunci_tanaman(data.nama_tanaman),
         luas_m2=data.luas_m2,
         sumber_air=data.sumber_air,
-        tanggal_mulai=data.tanggal_mulai or date.today(),
+        tanggal_mulai=data.tanggal_mulai or datetime.now(ZoneInfo("Asia/Jakarta")).date(),
+        data_lahan=data.data_lahan,
+        jadwal_dikonfirmasi=data.jadwal_dikonfirmasi,
     )
     session.add(proyek)
     session.commit()
@@ -736,12 +901,103 @@ def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Sessi
         "luas_m2": proyek.luas_m2,
         "sumber_air": proyek.sumber_air,
         "tanggal_mulai": proyek.tanggal_mulai.isoformat(),
+        "data_lahan": proyek.data_lahan,
+        "jadwal_dikonfirmasi": proyek.jadwal_dikonfirmasi,
+        "jadwal_rekomendasi": susun_rekomendasi_jadwal(crop_dict(tanaman), proyek.tanggal_mulai) if tanaman else None,
     }
 
 
 @app.get("/proyek")
 def daftar_proyek(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     return session.exec(select(Proyek).where(Proyek.user_id == user.id)).all()
+
+
+@app.get("/inventori/jadam")
+def daftar_inventori_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    hari_ini = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    hasil = []
+    for batch in session.exec(select(JadamBatchPusat).where(JadamBatchPusat.user_id == user.id)).all():
+        siap = (
+            batch.status_mutu == "layak"
+            and batch.tanggal_siap is not None
+            and batch.tanggal_siap <= hari_ini
+            and (batch.batas_pakai is None or batch.batas_pakai >= hari_ini)
+        )
+        hasil.append({
+            "id": batch.id, "jenis": batch.jenis, "resep_key": batch.resep_key,
+            "nama_batch": batch.nama_batch, "volume_liter": batch.volume_liter,
+            "tanggal_produksi": batch.tanggal_produksi.isoformat(),
+            "perkiraan_siap": batch.perkiraan_siap.isoformat() if batch.perkiraan_siap else None,
+            "tanggal_siap": batch.tanggal_siap.isoformat() if batch.tanggal_siap else None,
+            "batas_pakai": batch.batas_pakai.isoformat() if batch.batas_pakai else None,
+            "status_mutu": batch.status_mutu,
+            "status_stok": "siap_digunakan" if siap else ("menunggu_pemeriksaan" if batch.status_mutu == "belum_diperiksa" else "tidak_tersedia"),
+            "kondisi_simpan": batch.kondisi_simpan, "catatan": batch.catatan,
+        })
+    return hasil
+
+
+@app.post("/inventori/jadam/batch", status_code=201)
+def tambah_batch_inventori_jadam(data: JadamBatchPusatIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    batch = JadamBatchPusat(user_id=user.id, **data.model_dump())
+    session.add(batch)
+    session.commit()
+    session.refresh(batch)
+    return {"id": batch.id, "jenis": batch.jenis, "nama_batch": batch.nama_batch, "volume_liter": batch.volume_liter, "status_mutu": batch.status_mutu}
+
+
+@app.get("/inventori/jadam/proyeksi")
+def proyeksi_inventori_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    """Ringkasan kebutuhan satu siklus seluruh proyek dibanding stok siap di gudang pusat."""
+    proyek_rows = session.exec(select(Proyek).where(Proyek.user_id == user.id)).all()
+    batch_rows = session.exec(select(JadamBatchPusat).where(JadamBatchPusat.user_id == user.id)).all()
+    hari_ini = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    stok = {}
+    for batch in batch_rows:
+        if (
+            batch.status_mutu == "layak" and batch.tanggal_siap is not None
+            and batch.tanggal_siap <= hari_ini
+            and (batch.batas_pakai is None or batch.batas_pakai >= hari_ini)
+        ):
+            stok[batch.jenis] = stok.get(batch.jenis, 0.0) + batch.volume_liter
+    kebutuhan = {}
+    belum_terhitung = set()
+    rincian_proyek = []
+    for proyek in proyek_rows:
+        rencana = session.get(RencanaJadam, proyek.id)
+        item_rows = (rencana.data or {}).get("input", []) if rencana else []
+        for item in item_rows:
+            kode = item.get("kode")
+            nilai = item.get("total_konsentrat_terjadwal_liter")
+            if not kode:
+                continue
+            if nilai is None:
+                belum_terhitung.add(kode)
+            else:
+                kebutuhan[kode] = kebutuhan.get(kode, 0.0) + float(nilai)
+        rincian_proyek.append({
+            "proyek_id": proyek.id, "nama": proyek.nama, "tanaman": proyek.nama_tanaman,
+            "tanggal_mulai": proyek.tanggal_mulai.isoformat(),
+            "jadwal_dikonfirmasi": proyek.jadwal_dikonfirmasi,
+        })
+    semua_kode = sorted(set(kebutuhan) | set(stok) | belum_terhitung)
+    per_input = []
+    for kode in semua_kode:
+        perlu = kebutuhan.get(kode)
+        tersedia = round(stok.get(kode, 0.0), 3)
+        per_input.append({
+            "kode": kode, "kebutuhan_siklus_liter": round(perlu, 3) if perlu is not None else None,
+            "stok_siap_liter": tersedia,
+            "kekurangan_liter": round(max(0.0, perlu - tersedia), 3) if perlu is not None else None,
+            "status": "perlu_kalibrasi" if kode in belum_terhitung or perlu is None else ("stok_mencukupi" if tersedia >= perlu else "perlu_produksi"),
+        })
+    return {
+        "lokasi": "Gudang pusat",
+        "jumlah_proyek": len(proyek_rows),
+        "per_input": per_input,
+        "proyek": rincian_proyek,
+        "catatan": "Perhitungan ini menjumlahkan kebutuhan siklus yang sudah dapat dihitung. Belum memperhitungkan reservasi stok, batch yang akan siap pada tanggal mendatang, atau pemakaian aktual dari gudang pusat.",
+    }
 
 
 @app.get("/proyek/{proyek_id}/jadam/rencana")
