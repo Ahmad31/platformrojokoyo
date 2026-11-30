@@ -372,6 +372,22 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             round(konsentrat_per_aplikasi * jumlah_aplikasi, 2)
             if konsentrat_per_aplikasi is not None and jumlah_aplikasi is not None else None
         )
+        batch_acuan = profil.get("batch_acuan_liter")
+        skala_resep = (
+            total_konsentrat / float(batch_acuan)
+            if total_konsentrat is not None and batch_acuan is not None and float(batch_acuan) > 0 else None
+        )
+        bahan_produksi_estimasi = (
+            [
+                {
+                    "bahan": bahan["bahan"],
+                    "jumlah": round(float(bahan["jumlah"]) * skala_resep, 3),
+                    "satuan": bahan["satuan"],
+                }
+                for bahan in profil.get("bahan_resep", [])
+            ]
+            if skala_resep is not None else None
+        )
 
         tanggal_penggunaan = p.tanggal_mulai + timedelta(days=first_day)
         lead_min = profil.get("waktu_proses_hari_min")
@@ -418,6 +434,9 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "konsentrat_per_aplikasi_liter": konsentrat_per_aplikasi,
             "total_konsentrat_terjadwal_liter": total_konsentrat,
             "estimasi_total_larutan_liter": round(volume_per_aplikasi * jumlah_aplikasi, 2) if volume_per_aplikasi is not None and jumlah_aplikasi is not None else None,
+            "batch_acuan_liter": batch_acuan,
+            "skala_resep": round(skala_resep, 5) if skala_resep is not None else None,
+            "bahan_produksi_estimasi": bahan_produksi_estimasi,
             "bahan_resep": profil.get("bahan_resep", []),
             "status_resep": profil.get("status_resep"),
             "waktu_proses_hari_min": profil.get("waktu_proses_hari_min"),
