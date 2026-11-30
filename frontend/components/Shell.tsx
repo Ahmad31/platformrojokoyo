@@ -29,7 +29,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <>
       <header>
         <Link href="/platform">🌾 Platform Rojokoyo</Link>
-        <span><Link href="/agenda">🔔 Agenda{jumlah > 0 ? ` (${jumlah})` : ""}</Link> · {user.is_admin && <><Link href="/admin">Admin</Link> · </>}{user.nama} · <button className="link" onClick={() => { setToken(null); router.push("/login"); }}>Keluar</button></span>
+        <span><Link href="/agenda">🔔 Agenda{jumlah > 0 ? ` (${jumlah})` : ""}</Link> · <Link href="/inventori/jadam">Gudang JADAM</Link> · {user.is_admin && <><Link href="/admin">Admin</Link> · </>}{user.nama} · <button className="link" onClick={() => { setToken(null); router.push("/login"); }}>Keluar</button></span>
       </header>
       <main>{children}</main>
     </>
