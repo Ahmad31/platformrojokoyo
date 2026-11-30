@@ -97,7 +97,7 @@ export default function ManajemenJadam() {
           <tbody>{rencana.input.map((x: any, i: number) => <tr key={x.kode + i}>
             <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td>
             <td>{x.jumlah_indikatif} {x.satuan}</td>
-            <td>{x.status_rencana === "kondisional" ? "Kondisional" : "Direncanakan"}<div className="muted">{x.tanggal_target_produksi || "Belum ada tanggal produksi"}</div></td>
+            <td>{x.status_rencana === "kondisional" ? "Kondisional" : "Direncanakan"}<div className="muted">{x.tanggal_mulai_produksi ? `Mulai produksi: ${x.tanggal_mulai_produksi}` : "Lead time produksi belum dikonfigurasi"}<div className="muted">Penggunaan pertama: {x.tanggal_penggunaan_pertama || "belum dijadwalkan"}</div></div></td>
             <td>{x.tahap_penggunaan}<div className="muted">{x.jadwal_penggunaan_master?.map((j: any) => `${j.tanggal}: ${j.tugas}${j.ulang_hari ? ` (ulang ${j.ulang_hari} hari)` : ""}`).join(" · ") || x.catatan_master}</div></td>
           </tr>)}</tbody>
         </table></div>}
