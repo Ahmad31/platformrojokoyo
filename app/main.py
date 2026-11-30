@@ -486,14 +486,20 @@ def susun_rekomendasi_jadwal(crop: dict, tanggal_mulai: date) -> dict:
     """Susun tanggal semai/tanam dari master tanaman; petani tidak perlu menghitungnya."""
     metode = (crop.get("tanam") or {}).get("metode", "semai")
     langkah = crop.get("langkah", [])
+    def fase_dan_hari(langkah_item):
+        if isinstance(langkah_item, dict):
+            return str(langkah_item.get("fase", "")), int(langkah_item.get("hari", 0))
+        if isinstance(langkah_item, (list, tuple)) and len(langkah_item) >= 2:
+            return str(langkah_item[1]), int(langkah_item[0])
+        return "", 0
     langkah_semai = next(
-        (x for x in langkah if str(x.get("fase", "")).strip().lower() == "semai"),
+        (x for x in langkah if fase_dan_hari(x)[0].strip().lower() == "semai"),
         None,
     )
     hari_persiapan = int(crop.get("hari_persiapan", 0))
     tanggal_tanam = tanggal_mulai + timedelta(days=hari_persiapan)
     tanggal_semai = (
-        tanggal_mulai + timedelta(days=int(langkah_semai.get("hari", 0)))
+        tanggal_mulai + timedelta(days=fase_dan_hari(langkah_semai)[1])
         if metode == "semai" and langkah_semai else None
     )
     tanggal_panen = tanggal_tanam + timedelta(days=int(crop.get("hari_ke_panen", 0)))
