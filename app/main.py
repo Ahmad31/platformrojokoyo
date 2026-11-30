@@ -1380,6 +1380,16 @@ def evaluasi_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sess
         item["kode"]: item
         for item in (plan_row.data.get("input", []) if plan_row else [])
     }
+    # Sertakan semua input yang direncanakan, termasuk yang belum pernah diaplikasikan.
+    for kode, target in planned.items():
+        ringkasan[kode] = {
+            "jenis": kode,
+            "jumlah_aplikasi": 0,
+            "total_larutan_kerja_liter": 0.0,
+            "total_konsentrat_keluar_liter": 0.0,
+            "tanggal_aplikasi_terakhir": None,
+            "pengamatan": [],
+        }
     for row in rows:
         item = ringkasan.setdefault(row.jenis, {
             "jenis": row.jenis,
