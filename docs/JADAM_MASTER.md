@@ -70,6 +70,21 @@ Mode `berdasarkan_pengamatan` menandai jendela evaluasi, bukan perintah untuk me
 
 Migrasi database memperbarui tugas terbuka dari template lama yang menjadwalkan JLF atau pestisida secara rutin. Tugas yang sudah selesai tetap disimpan sebagai riwayat. Setelah pembaruan master, snapshot proyek perlu diperbarui dari halaman Manajemen JADAM agar rencana input ikut memakai konfigurasi baru.
 
+
+### Referensi resmi JADAM yang digunakan untuk audit
+
+- Youngsang Cho, **High yield is determined by early root settlement**: pengairan bermuatan JMS, JLF, sea salt, dan rock dust secara intensif sebelum pindah tanam atau pembungaan.
+- Youngsang Cho, **JADAM Lecture Part 6 — Soil foundation**: menjelaskan soil foundation sebagai aplikasi JMS, sea salt, rock dust, air, dan JLF melalui irigasi sebelum pindah tanam atau fase sprouting/flowering.
+- JADAM, **JADAM, Leaf mold soil** (2025): perlakuan bibit dengan air leaf mold sebelum penanaman.
+- Youngsang Cho, **JADAM Natural Pesticide / JNP solutions**: wajib melakukan mixture test, concentration test, dan phytotoxicity/mark test sebelum aplikasi.
+
+Tautan:
+- https://en.jadam.kr/news/articleView.html?idxno=10322
+- https://en.jadam.kr/news/articleView.html?idxno=10861
+- https://en.jadam.kr/news/articleView.html?idxno=10879
+- https://en.jadam.kr/news/articleView.html?idxno=10339
+
+
 ### Batas validasi
 
 JADAM memberi kerangka pengelolaan tanah dan input, tetapi tidak menetapkan bahwa satu jadwal, konsentrasi, atau volume berlaku untuk semua varietas dan kondisi lahan. Nilai kalibrasi tetap `null` sampai ada pengukuran dan uji lapangan. Gunakan label produk, SOP, SDS, dan operator terlatih untuk input yang mengandung bahan korosif seperti NaOH atau KOH.
