@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from types import SimpleNamespace
 
-from app.main import buat_rencana_jadam
+from app.main import buat_rencana_jadam, hitung_rekomendasi_stok_jadam
 
 
 class JadamPlannerTests(unittest.TestCase):
@@ -73,6 +73,69 @@ class JadamPlannerTests(unittest.TestCase):
         item = plan["input"][0]
         self.assertIsNone(item["konsentrat_per_aplikasi_liter"])
         self.assertIsNone(item["bahan_produksi_estimasi"])
+
+
+    def test_phase_specific_calibration_is_summed(self):
+        self.calibration["cabai_rawit"]["aplikasi"]["JMS"] = {
+            "fases": [
+                {
+                    "fase": "Vegetatif",
+                    "hari_pertama": 20,
+                    "ulang_hari": 10,
+                    "hari_terakhir": 40,
+                    "mode": "terjadwal",
+                    "volume_larutan_liter_per_ha": 1000,
+                },
+                {
+                    "fase": "Generatif",
+                    "hari_pertama": 50,
+                    "ulang_hari": 10,
+                    "hari_terakhir": 70,
+                    "mode": "terjadwal",
+                    "volume_larutan_liter_per_ha": 2000,
+                },
+            ]
+        }
+        plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
+        item = plan["input"][0]
+        # 100 m2 = 0.01 ha: vegetatif 3 x 10 L; generatif 3 x 20 L.
+        self.assertEqual(item["jumlah_aplikasi_terjadwal"], 6)
+        self.assertEqual(item["estimasi_total_larutan_liter"], 90)
+        self.assertAlmostEqual(item["total_konsentrat_terjadwal_liter"], 90 / 21, places=2)
+        self.assertEqual(len(item["detail_fase"]), 2)
+        self.assertEqual(item["detail_fase"][1]["fase"], "Generatif")
+
+    def test_stock_recommendation_uses_only_ready_stock(self):
+        plan = {
+            "input": [{
+                "kode": "JMS",
+                "nama": "JMS",
+                "total_konsentrat_terjadwal_liter": 12,
+                "batch_acuan_liter": 5,
+                "bahan_resep": [{"bahan": "Pati", "jumlah": 1, "satuan": "kg"}],
+                "detail_fase": [],
+            }]
+        }
+        batches = [
+            {"jenis": "JMS", "status": "siap_digunakan", "volume_tersedia_liter": 4},
+            {"jenis": "JMS", "status": "menunggu_pemeriksaan", "volume_tersedia_liter": 100},
+        ]
+        result = hitung_rekomendasi_stok_jadam(plan, batches)[0]
+        self.assertEqual(result["stok_layak_tersedia_liter"], 4)
+        self.assertEqual(result["kekurangan_liter"], 8)
+        self.assertEqual(result["jumlah_batch_tambahan"], 2)
+        self.assertEqual(result["volume_produksi_disarankan_liter"], 10)
+        self.assertEqual(result["bahan_produksi_disarankan"][0]["jumlah"], 2)
+
+    def test_stock_recommendation_marks_unvalidated_need(self):
+        plan = {"input": [{
+            "kode": "JLF", "nama": "JLF",
+            "total_konsentrat_terjadwal_liter": None,
+            "batch_acuan_liter": None, "bahan_resep": [], "detail_fase": [],
+        }]}
+        result = hitung_rekomendasi_stok_jadam(plan, [])[0]
+        self.assertEqual(result["status"], "belum_dapat_dihitung")
+        self.assertIsNone(result["kekurangan_liter"])
 
     def test_conditional_input_has_no_automatic_total(self):
         self.calibration["cabai_rawit"]["aplikasi"]["JMS"]["mode"] = "berdasarkan_pengamatan"
