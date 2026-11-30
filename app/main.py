@@ -561,7 +561,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
         "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
         "kalibrasi": {
             "volume_larutan_liter_per_ha": volume_ha_global,
-            "status": "terkalibrasi_per_fase" if any(
+            "status": "terkalibrasi" if volume_ha_global is not None else "terkalibrasi_per_fase" if any(
                 event.get("volume_larutan_liter_per_ha") is not None
                 for item in kalibrasi.get("aplikasi", {}).values()
                 for event in (item.get("fases", []) if isinstance(item, dict) and isinstance(item.get("fases"), list) else [item])
