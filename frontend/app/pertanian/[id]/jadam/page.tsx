@@ -13,6 +13,7 @@ export default function ManajemenJadam() {
   const [batch, setBatch] = useState<any[]>([]);
   const [aplikasi, setAplikasi] = useState<any[]>([]);
   const [rencana, setRencana] = useState<any>(null);
+  const [evaluasi, setEvaluasi] = useState<any>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
@@ -23,9 +24,10 @@ export default function ManajemenJadam() {
       const [bs, aps, rp] = await Promise.all([
         api<any[]>(`/proyek/${id}/jadam/batch`),
         api<any[]>(`/proyek/${id}/jadam/aplikasi`),
-        api<any>(`/proyek/${id}/jadam/rencana`)
+        api<any>(`/proyek/${id}/jadam/rencana`),
+        api<any>(`/proyek/${id}/jadam/evaluasi`)
       ]);
-      setBatch(bs); setAplikasi(aps); setRencana(rp); setErr("");
+      setBatch(bs); setAplikasi(aps); setRencana(rp); setEvaluasi(ev); setErr("");
     } catch (e: any) { setErr(e.message); }
   }, [id]);
 
@@ -185,7 +187,25 @@ export default function ManajemenJadam() {
       </div>
 
       <div className="card">
-        <h3>4. Riwayat aplikasi</h3>
+        <h3>4. Evaluasi penggunaan JADAM</h3>
+        {!evaluasi || evaluasi.per_input.length === 0 ? <p className="muted">Belum ada data aplikasi untuk dievaluasi.</p> : <>
+          <p className="muted">{evaluasi.catatan}</p>
+          <div style={{ overflowX: "auto" }}><table>
+            <thead><tr><th>Input</th><th>Jumlah aplikasi</th><th>Konsentrat keluar</th><th>Larutan kerja</th><th>Aplikasi terakhir</th></tr></thead>
+            <tbody>{evaluasi.per_input.map((x: any) => <tr key={x.jenis}>
+              <td><b>{x.jenis}</b></td><td>{x.jumlah_aplikasi}</td>
+              <td>{x.total_konsentrat_keluar_liter} L</td><td>{x.total_larutan_kerja_liter} L</td><td>{x.tanggal_aplikasi_terakhir || "—"}</td>
+            </tr>)}</tbody>
+          </table></div>
+          {evaluasi.per_input.map((x: any) => x.pengamatan.length > 0 && <div key={x.jenis}>
+            <h4>Pengamatan {x.jenis}</h4>
+            <ul>{x.pengamatan.map((v: any, i: number) => <li key={i}>{v.tanggal}: {v.hasil}{v.sasaran ? ` · Sasaran: ${v.sasaran}` : ""}</li>)}</ul>
+          </div>)}
+        </>}
+      </div>
+
+      <div className="card">
+        <h3>5. Riwayat aplikasi</h3>
         {aplikasi.length === 0 ? <p className="muted">Belum ada aplikasi tercatat.</p> : <table><thead><tr><th>Tanggal</th><th>Input / batch</th><th>Konsentrat keluar</th><th>Larutan kerja</th><th>Dasar / hasil pengamatan</th></tr></thead>
           <tbody>{aplikasi.map((x) => <tr key={x.id}><td>{x.tanggal}</td><td>{x.jenis}<div className="muted">{x.nama_batch || (x.batch_id ? `Batch #${x.batch_id}` : "Tanpa batch tercatat")}</div></td><td>{x.volume_batch_liter == null ? "—" : `${x.volume_batch_liter} L`}</td><td>{x.volume_liter} L<div className="muted">{x.pengenceran}</div></td><td>{x.dasar_aplikasi || "—"}<div className="muted">{x.hasil_pengamatan}</div></td></tr>)}</tbody>
         </table>}
