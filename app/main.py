@@ -236,6 +236,10 @@ def seed_data():
                     None,
                 )
                 langkah_hasil = []
+                langkah_master_by_key = {
+                    (l["fase"].strip().lower(), l["hari"]): l["tugas"]
+                    for l in langkah_baru_master
+                }
                 for langkah in langkah_lama:
                     fase = str(langkah.get("fase", "")).strip().lower()
                     tugas = str(langkah.get("tugas", ""))
@@ -244,6 +248,9 @@ def seed_data():
                         or tugas.startswith("Mulai JMS")
                     ):
                         continue
+                    teks_master = langkah_master_by_key.get((fase, langkah.get("hari")))
+                    if teks_master and ("JMS encer" in tugas or "JMS 1:20" in tugas):
+                        langkah = {**langkah, "tugas": teks_master}
                     if fase == "semai" and "JMS encer" in tugas and teks_semai_baru:
                         langkah = {**langkah, "tugas": teks_semai_baru}
                     if fase == "pindah tanam" and "JMS encer" in tugas and teks_pindah_baru:
@@ -252,6 +259,18 @@ def seed_data():
 
                 if langkah_hasil != langkah_lama:
                     data_tanaman_lama["langkah"] = langkah_hasil
+                    t.data = data_tanaman_lama
+                    s.add(t)
+
+                # Perbarui hanya teks pascapanen lama yang memuat rasio JMS contoh.
+                pasca_lama = list(data_tanaman_lama.get("pasca_panen", []))
+                pasca_baru = list(c.get("pasca_panen", []))
+                pasca_hasil = [
+                    pasca_baru[i] if i < len(pasca_baru) and ("JMS 1:20" in str(teks) or "siram JMS" in str(teks).lower()) else teks
+                    for i, teks in enumerate(pasca_lama)
+                ]
+                if pasca_hasil != pasca_lama:
+                    data_tanaman_lama["pasca_panen"] = pasca_hasil
                     t.data = data_tanaman_lama
                     s.add(t)
             if t and "tanam" not in t.data:  # upgrade: parameter tanam & bibit
