@@ -123,8 +123,8 @@ JADAM_KALIBRASI_TANAMAN = {
         "metode_kalibrasi": "Ukur volume air yang benar-benar dibutuhkan untuk membasahi area uji dengan alat dan pola aplikasi yang akan dipakai.",
         "aplikasi": {
             "JMS": {"fases": [
-                {"fase": "Soil foundation sebelum pindah tanam (3-4 aplikasi sebagai panduan program; waktu mengikuti kondisi lahan)", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
-                {"fase": "Soil foundation menjelang pembungaan (berdasarkan fase aktual)", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
+                {"fase": "Evaluasi soil foundation sebelum pindah tanam (berdasarkan kondisi tanah dan uji lokal)", "hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+                {"fase": "Evaluasi soil foundation pada fase pembungaan aktual", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Perlakuan akar bibit sebelum pindah tanam (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
             ]},
             "JLF": {"hari_pertama": 37, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
@@ -152,7 +152,7 @@ JADAM_KALIBRASI_TANAMAN = {
                 {"fase": "Soil foundation menjelang pembungaan (berdasarkan fase aktual)", "hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 140, "mode": "berdasarkan_pengamatan"},
                 {"fase": "Perlakuan akar bibit sebelum pindah tanam (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
             ]},
-            "JLF": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 140, "mode": "terjadwal"},
+            "JLF": {"hari_pertama": 37, "ulang_hari": 0, "hari_terakhir": 140, "mode": "berdasarkan_pengamatan"},
             "JS": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "berdasarkan_pengamatan"},
             "JHS": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "berdasarkan_pengamatan"},
             "JWA": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "pendamping_aplikasi"},
@@ -183,10 +183,8 @@ CROPS = {
         "biaya_benih_per_ha": 600_000,
         "biaya_input_per_ha": 1_500_000,
         "kebutuhan": [
-            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 12_000, "satuan": "kg", "catatan": "Pupuk dasar; sesuaikan dengan kondisi tanah."},
-            {"kategori": "pupuk", "nama": "Kapur dolomit / tepung cangkang", "per_ha": 500, "satuan": "kg", "catatan": "Gunakan berdasarkan hasil uji pH dan kebutuhan kalsium; bukan otomatis untuk semua lahan."},
-            {"kategori": "lahan", "nama": "Jerami / mulsa organik", "per_ha": 3_000, "satuan": "kg", "catatan": "Mencegah percikan tanah dan membantu menjaga kelembapan."},
-            {"kategori": "lahan", "nama": "Turus bambu", "per_ha": 20_000, "satuan": "batang", "catatan": "Satu turus per tanaman; dapat dipakai ulang."}
+            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 10_000, "satuan": "kg", "catatan": "Pupuk dasar; gunakan bahan matang dan sesuaikan dengan kondisi tanah."},
+            {"kategori": "lahan", "nama": "Jerami / mulsa organik", "per_ha": 3_000, "satuan": "kg", "catatan": "Menekan gulma dan menjaga kelembapan."}
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma dan kumpulkan sebagai bahan JLF. Olah minimum (cangkul/rotary dangkal), jaga struktur tanah."),
@@ -231,7 +229,7 @@ CROPS = {
         "biaya_benih_per_ha": 1_200_000,
         "biaya_input_per_ha": 800_000,
         "kebutuhan": [
-            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 5_000, "satuan": "kg", "catatan": "Pupuk dasar."},
+            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 5_000, "satuan": "kg", "catatan": "Pupuk dasar; sesuaikan dengan kondisi tanah."}
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), cangkul ringan, buat bedengan lebar 100 cm."),
@@ -270,10 +268,10 @@ CROPS = {
         "biaya_benih_per_ha": 2_000_000,   # benih OP/lokal; hibrida lebih mahal
         "biaya_input_per_ha": 1_800_000,
         "kebutuhan": [
-            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 12_000, "satuan": "kg", "catatan": "Pupuk dasar."},
-            {"kategori": "pupuk", "nama": "Kapur dolomit / tepung cangkang", "per_ha": 500, "satuan": "kg", "catatan": "Sumber kalsium; mencegah busuk ujung buah."},
-            {"kategori": "lahan", "nama": "Jerami / mulsa organik", "per_ha": 3_000, "satuan": "kg", "catatan": "Mencegah percikan tanah penyebab penyakit daun."},
-            {"kategori": "lahan", "nama": "Turus bambu", "per_ha": 20_000, "satuan": "batang", "catatan": "Satu turus per tanaman (bisa dipakai ulang)."},
+            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 12_000, "satuan": "kg", "catatan": "Pupuk dasar; sesuaikan dengan kondisi tanah."},
+            {"kategori": "pupuk", "nama": "Kapur dolomit / tepung cangkang", "per_ha": 500, "satuan": "kg", "catatan": "Gunakan berdasarkan hasil uji pH dan kebutuhan kalsium; bukan otomatis untuk semua lahan."},
+            {"kategori": "lahan", "nama": "Jerami / mulsa organik", "per_ha": 3_000, "satuan": "kg", "catatan": "Mencegah percikan tanah dan membantu menjaga kelembapan."},
+            {"kategori": "lahan", "nama": "Turus bambu", "per_ha": 20_000, "satuan": "batang", "catatan": "Satu turus per tanaman; dapat dipakai ulang."}
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), olah minimum, pastikan drainase baik."),
