@@ -58,6 +58,11 @@ class Tanaman(SQLModel, table=True):
     data: dict = Field(default_factory=dict, sa_column=Column(JSON))
 
 
+class JadamMasterConfig(SQLModel, table=True):
+    kunci: str = Field(primary_key=True)
+    data: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
 class RencanaJadam(SQLModel, table=True):
     """Snapshot rencana JADAM ketika proyek dibuat; tidak berubah saat master tanaman diedit."""
     proyek_id: int = Field(foreign_key="proyek.id", primary_key=True)
@@ -224,6 +229,14 @@ def seed_data():
             if t and "elastisitas_hasil" not in (t.data.get("tanam") or {}):
                 t.data = {**t.data, "tanam": {**t.data["tanam"], "elastisitas_hasil": 0.6}}
                 s.add(t)
+        for kode, profil in profil_master.items():
+            key = f"input:{kode}"
+            if not s.get(JadamMasterConfig, key):
+                s.add(JadamMasterConfig(kunci=key, data=profil))
+        for kunci, profil in JADAM_KALIBRASI_TANAMAN.items():
+            key = f"tanaman:{kunci}"
+            if not s.get(JadamMasterConfig, key):
+                s.add(JadamMasterConfig(kunci=key, data=profil))
         for k, (v, ket) in PARAMS_DEFAULT.items():
             if not s.get(Parameter, k):
                 s.add(Parameter(kunci=k, nilai=v, keterangan=ket))
@@ -300,6 +313,17 @@ def me(user: User = Depends(user_aktif)):
 @app.get("/master/tanaman")
 def daftar_tanaman(session: Session = Depends(get_session)):
     return [{"kunci": t.kunci, "nama": t.nama, "jenis": t.jenis} for t in session.exec(select(Tanaman)).all()]
+
+
+def konfigurasi_jadam(session: Session) -> tuple[dict, dict]:
+    profil = dict(JADAM_MASTER)
+    kalibrasi = dict(JADAM_KALIBRASI_TANAMAN)
+    for row in session.exec(select(JadamMasterConfig)).all():
+        if row.kunci.startswith("input:"):
+            profil[row.kunci.split(":", 1)[1]] = row.data
+        elif row.kunci.startswith("tanaman:"):
+            kalibrasi[row.kunci.split(":", 1)[1]] = row.data
+    return profil, kalibrasi
 
 
 def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
@@ -443,7 +467,8 @@ def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Sessi
     session.refresh(proyek)
     tanaman = session.get(Tanaman, proyek.nama_tanaman)
     if tanaman:
-        session.add(RencanaJadam(proyek_id=proyek.id, data=buat_rencana_jadam(proyek, crop_dict(tanaman))))
+        profil, kalibrasi = konfigurasi_jadam(session)
+        session.add(RencanaJadam(proyek_id=proyek.id, data=buat_rencana_jadam(proyek, crop_dict(tanaman), profil, kalibrasi)))
         session.commit()
     return proyek
 
