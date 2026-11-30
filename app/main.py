@@ -1008,13 +1008,15 @@ def proyeksi_inventori_jadam(user: User = Depends(user_aktif), session: Session 
             batch.batas_pakai is None or batch.batas_pakai >= hari_ini
         ) and batch.status_mutu == "layak":
             stok_awal[batch.jenis] = stok_awal.get(batch.jenis, 0.0) + batch.volume_liter
-        elif batch.perkiraan_siap:
-            batch_mendatang.setdefault(batch.jenis, []).append({
-                "tanggal": batch.perkiraan_siap,
-                "volume": batch.volume_liter,
-                "batas_pakai": batch.batas_pakai,
-                "status_mutu": batch.status_mutu,
-            })
+        else:
+            tanggal_estimasi_siap = batch.tanggal_siap or batch.perkiraan_siap
+            if tanggal_estimasi_siap and tanggal_estimasi_siap > hari_ini:
+                batch_mendatang.setdefault(batch.jenis, []).append({
+                    "tanggal": tanggal_estimasi_siap,
+                    "volume": batch.volume_liter,
+                    "batas_pakai": batch.batas_pakai,
+                    "status_mutu": batch.status_mutu,
+                })
 
     kode_semua = sorted(
         set(stok_awal)
