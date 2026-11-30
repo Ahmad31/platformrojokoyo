@@ -184,3 +184,39 @@ python -m unittest discover -s tests
 ```
 
 Test mencakup kalkulasi luas/pengenceran, fase dengan volume berbeda, perlakuan rasio belum tervalidasi, jadwal kondisional, serta rekomendasi produksi berdasarkan stok batch layak.
+
+
+## Recommendation-driven farming dan gudang pusat JADAM
+
+### Alur pembuatan proyek
+
+1. Petani memasukkan informasi dasar: tanaman, luas lahan, sumber air, dan tanggal acuan mulai persiapan (opsional).
+2. Data lahan tambahan seperti lokasi, tekstur tanah, drainase, pH hasil pengukuran, dan riwayat tanaman bersifat opsional.
+3. Endpoint `POST /proyek/rekomendasi` mengembalikan estimasi tanggal semai, pindah tanam/tanam langsung, panen, analisis kelengkapan data lahan, rencana JADAM, serta pemeriksaan awal stok pusat.
+4. Petani meninjau rekomendasi. Proyek dibuat melalui `POST /proyek` dengan `jadwal_dikonfirmasi=true` setelah petani menyetujuinya.
+5. Data pH atau kesuburan tidak pernah disimpulkan dari lokasi/jenis tanah saja. Nilai yang belum diukur tetap kosong.
+
+Tanggal rekomendasi diturunkan dari `hari_persiapan`, metode tanam, dan langkah fase tanaman pada master. Tanggal tersebut adalah estimasi dari data master, bukan prakiraan cuaca atau jaminan bibit siap pindah tanam. Pemeriksaan bibit dan kesiapan lahan tetap dilakukan sebelum pelaksanaan.
+
+### Gudang pusat
+
+- `JadamBatchPusat` menyimpan batch di satu lokasi bersama per akun pengguna.
+- `GET /inventori/jadam` menampilkan batch; `POST /inventori/jadam/batch` mencatat batch baru.
+- `GET /inventori/jadam/proyeksi` menyusun kebutuhan per tanggal dari fase yang benar-benar terjadwal dan memiliki volume/rasio terhitung.
+- Batch dengan status mutu layak dan tanggal siap aktual dihitung sebagai stok siap. Batch yang baru memiliki perkiraan siap ditampilkan sebagai pasokan masa depan, bukan stok siap.
+- Fase berdasarkan pengamatan atau kalibrasi yang belum tersedia tidak dipaksakan menjadi kebutuhan kuantitatif.
+- Waktu mulai produksi dihitung dari tanggal kebutuhan dikurangi `waktu_proses_hari_max` yang dikonfigurasi pada profil input. Jika lead time belum tersedia, tanggal produksi tidak ditebak.
+
+**Batas implementasi saat ini:** batch pusat dan proyeksi lintas proyek sudah tersedia sebagai fondasi. Reservasi/alokasi batch ke proyek, pengeluaran stok pusat otomatis ketika aplikasi dicatat, retur/koreksi stok, dan penanganan konflik alokasi belum dihubungkan ke ledger aplikasi lama yang masih menyimpan batch per proyek. Jangan mencampur stok pusat dengan stok batch proyek sampai tahap integrasi ledger selesai.
+
+### Migrasi database
+
+Saat aplikasi mulai, kolom `data_lahan` dan `jadwal_dikonfirmasi` ditambahkan secara kompatibel pada tabel proyek SQLite lama. Tabel batch gudang pusat dibuat melalui metadata SQLModel. Untuk deployment database selain SQLite, gunakan migrasi database yang sesuai sebelum deploy.
+
+### Pengujian
+
+Jalankan dari root repository:
+
+```bash
+python -m unittest discover -s tests
+```
