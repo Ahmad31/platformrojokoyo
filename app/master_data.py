@@ -183,15 +183,10 @@ CROPS = {
         "biaya_benih_per_ha": 600_000,
         "biaya_input_per_ha": 1_500_000,
         "kebutuhan": [
-            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 10_000, "satuan": "kg",
-             "catatan": "Pupuk dasar. Idealnya dari kotoran ternak sendiri."},
-             "catatan": "Kultur 3-5 hari dari serasah hutan/bambu + garam laut + kentang rebus."},
-             "catatan": "Fermentasi gulma 14-21 hari; disiram/semprot 1:20 tiap 7-10 hari."},
-             "catatan": "Jamur dan tungau, encer 1:500-1:1000. Pakai APD (soda api)."},
-             "catatan": "Pengusir kutu daun, thrips; campur JWA sebagai perekat."},
-             "catatan": "Sekitar 1:1000 pada larutan semprot."},
-            {"kategori": "lahan", "nama": "Jerami / mulsa organik", "per_ha": 3_000, "satuan": "kg",
-             "catatan": "Menekan gulma dan menjaga kelembapan."},
+            {"kategori": "pupuk", "nama": "Kompos / pupuk kandang matang", "per_ha": 12_000, "satuan": "kg", "catatan": "Pupuk dasar; sesuaikan dengan kondisi tanah."},
+            {"kategori": "pupuk", "nama": "Kapur dolomit / tepung cangkang", "per_ha": 500, "satuan": "kg", "catatan": "Gunakan berdasarkan hasil uji pH dan kebutuhan kalsium; bukan otomatis untuk semua lahan."},
+            {"kategori": "lahan", "nama": "Jerami / mulsa organik", "per_ha": 3_000, "satuan": "kg", "catatan": "Mencegah percikan tanah dan membantu menjaga kelembapan."},
+            {"kategori": "lahan", "nama": "Turus bambu", "per_ha": 20_000, "satuan": "batang", "catatan": "Satu turus per tanaman; dapat dipakai ulang."}
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma dan kumpulkan sebagai bahan JLF. Olah minimum (cangkul/rotary dangkal), jaga struktur tanah."),
@@ -202,7 +197,7 @@ CROPS = {
             (37, "Evaluasi kebutuhan nutrisi (JLF)", "Amati pertumbuhan, warna daun, kondisi tanah, dan riwayat pemupukan. Bila diperlukan, gunakan JLF dengan resep khusus sesuai bahan baku dan tujuan nutrisi; tentukan pengenceran melalui uji skala kecil. Catat bahan, dosis, dan hasil aplikasi aktual."),
             (45, "Ajir & pemangkasan", "Pasang ajir. Pangkas tunas air di bawah cabang pertama."),
             (60, "Pemantauan hama dan penyakit", "Periksa bagian bawah daun, pucuk, bunga, dan buah. Identifikasi organisme pengganggu dan tingkat serangan. Gunakan JS atau JHS hanya jika sasaran sesuai; lakukan uji campuran, konsentrasi, dan fitotoksisitas pada sebagian kecil tanaman. Tambahkan JWA hanya bila diperlukan dan kompatibel."),
-            (115, "Panen perdana", "Petik buah merah, 2-3 kali seminggu. Lanjutkan JLF tiap 10 hari."),
+            (115, "Panen perdana", "Petik buah matang secara rutin 2-3 kali seminggu. Catat hasil panen, mutu buah, serangan hama/penyakit, dan kondisi tanaman untuk evaluasi input musim berikutnya."),
         ],
         "limbah": [
             {"limbah": "Batang dan daun pasca panen", "pengolahan": "Cacah, jadikan kompos 45-60 hari atau mulsa.", "nilai_per_ha": 800_000},
@@ -286,7 +281,7 @@ CROPS = {
             (20, "Bedengan & pupuk dasar", "Bedengan lebar 100 cm; tebar kompos matang + kapur/cangkang sesuai kebutuhan tanah; pasang mulsa. JMS untuk persiapan tanah hanya digunakan setelah metode dan volume divalidasi secara lokal."),
             (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x70 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati dan bersihkan gulma."),
-            (37, "Siram JLF 1:20", "Gunakan JLF hanya bila diperlukan berdasarkan kondisi tanaman dan resep bahan baku; jangan memakai rasio pengenceran universal.", 7, 140),
+            (37, "Evaluasi kebutuhan nutrisi (JLF)", "Amati pertumbuhan, warna daun, kondisi tanah, dan riwayat pemupukan. Bila diperlukan, gunakan JLF dengan resep khusus sesuai bahan baku dan tujuan nutrisi; tentukan pengenceran melalui uji skala kecil. Catat bahan, dosis, dan hasil aplikasi aktual."),
             (45, "Turus & pemangkasan", "Pasang turus, ikat batang, buang tunas air (wiwilan)."),
             (55, "Pemantauan hama dan penyakit", "Periksa gejala penyakit dan keberadaan hama pada daun, batang, bunga, dan buah. Identifikasi sasaran sebelum memilih JS atau JHS. Lakukan uji campuran, konsentrasi, dan fitotoksisitas; gunakan JWA hanya bila diperlukan dan kompatibel."),
             (100, "Panen perdana", "Petik saat buah mulai merah/oranye, 2-3 kali seminggu."),
