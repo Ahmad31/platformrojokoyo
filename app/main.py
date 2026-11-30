@@ -1,4 +1,5 @@
 import asyncio
+import math
 import os
 import re
 import secrets
@@ -378,6 +379,31 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             total_konsentrat / float(batch_acuan)
             if total_konsentrat is not None and batch_acuan is not None and float(batch_acuan) > 0 else None
         )
+        jumlah_batch_penuh = (
+            math.ceil(total_konsentrat / float(batch_acuan))
+            if total_konsentrat is not None and total_konsentrat > 0
+            and batch_acuan is not None and float(batch_acuan) > 0 else None
+        )
+        volume_produksi_batch_penuh = (
+            round(jumlah_batch_penuh * float(batch_acuan), 2)
+            if jumlah_batch_penuh is not None else None
+        )
+        potensi_sisa_batch = (
+            round(volume_produksi_batch_penuh - total_konsentrat, 2)
+            if volume_produksi_batch_penuh is not None else None
+        )
+        skala_resep_batch_penuh = float(jumlah_batch_penuh) if jumlah_batch_penuh is not None else None
+        bahan_batch_penuh = (
+            [
+                {
+                    "bahan": bahan["bahan"],
+                    "jumlah": round(float(bahan["jumlah"]) * skala_resep_batch_penuh, 3),
+                    "satuan": bahan["satuan"],
+                }
+                for bahan in profil.get("bahan_resep", [])
+            ]
+            if skala_resep_batch_penuh is not None else None
+        )
         bahan_produksi_estimasi = (
             [
                 {
@@ -437,6 +463,10 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "estimasi_total_larutan_liter": round(volume_per_aplikasi * jumlah_aplikasi, 2) if volume_per_aplikasi is not None and jumlah_aplikasi is not None else None,
             "batch_acuan_liter": batch_acuan,
             "skala_resep": round(skala_resep, 5) if skala_resep is not None else None,
+            "jumlah_batch_penuh": jumlah_batch_penuh,
+            "volume_produksi_batch_penuh_liter": volume_produksi_batch_penuh,
+            "potensi_sisa_batch_liter": potensi_sisa_batch,
+            "bahan_batch_penuh": bahan_batch_penuh,
             "bahan_produksi_estimasi": bahan_produksi_estimasi,
             "bahan_resep": profil.get("bahan_resep", []),
             "status_resep": profil.get("status_resep"),
@@ -991,8 +1021,19 @@ class JadamAplikasi(SQLModel, table=True):
     catatan: str = ""
 
 
+class JadamMutasiStok(SQLModel, table=True):
+    """Ledger pengeluaran konsentrat dari batch saat aplikasi dicatat."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    batch_id: int = Field(foreign_key="jadambatch.id", index=True)
+    aplikasi_id: int = Field(index=True, unique=True)
+    volume_keluar_liter: float = Field(gt=0)
+    tanggal: date
+
+
 class JadamAplikasiIn(SQLModel):
     batch_id: Optional[int] = None
+    volume_batch_liter: Optional[float] = Field(default=None, gt=0)
     tanggal: Optional[date] = None
     jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
     volume_liter: float = Field(gt=0)
@@ -1002,6 +1043,15 @@ class JadamAplikasiIn(SQLModel):
     cuaca: str = Field(default="", max_length=100)
     hasil_pengamatan: str = Field(default="", max_length=1000)
     catatan: str = Field(default="", max_length=1000)
+
+
+def sisa_stok_batch(session: Session, batch: JadamBatch) -> float:
+    """Stok konsentrat = volume produksi dikurangi seluruh mutasi keluar."""
+    mutasi = session.exec(
+        select(JadamMutasiStok).where(JadamMutasiStok.batch_id == batch.id)
+    ).all()
+    terpakai = sum(float(x.volume_keluar_liter) for x in mutasi)
+    return round(max(0.0, float(batch.volume_liter) - terpakai), 3)
 
 
 def jadam_batch_out(x: JadamBatch) -> dict:
@@ -1046,7 +1096,7 @@ def kalkulator_kebutuhan_jadam(
 def daftar_batch_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
     rows = session.exec(select(JadamBatch).where(JadamBatch.proyek_id == proyek_id).order_by(JadamBatch.tanggal_produksi.desc(), JadamBatch.id.desc())).all()
-    return [jadam_batch_out(x) for x in rows]
+    return [{**jadam_batch_out(x), "volume_tersedia_liter": sisa_stok_batch(session, x)} for x in rows]
 
 
 @app.post("/proyek/{proyek_id}/jadam/batch", status_code=201)
@@ -1109,6 +1159,7 @@ def daftar_aplikasi_jadam(proyek_id: int, user: User = Depends(user_aktif), sess
 @app.post("/proyek/{proyek_id}/jadam/aplikasi", status_code=201)
 def catat_aplikasi_jadam(proyek_id: int, data: JadamAplikasiIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
+    batch = None
     if data.batch_id:
         batch = session.get(JadamBatch, data.batch_id)
         if not batch or batch.proyek_id != proyek_id:
@@ -1117,11 +1168,32 @@ def catat_aplikasi_jadam(proyek_id: int, data: JadamAplikasiIn, user: User = Dep
             raise HTTPException(400, "Jenis input tidak sama dengan batch yang dipilih")
         if jadam_batch_out(batch)["status"] != "siap_digunakan":
             raise HTTPException(400, "Batch belum dinyatakan layak dan siap digunakan")
-    x = JadamAplikasi(proyek_id=proyek_id, **data.model_dump(exclude={"tanggal"}), tanggal=data.tanggal or date.today())
+        if data.volume_batch_liter is None:
+            raise HTTPException(400, "Isi volume konsentrat yang diambil dari batch")
+        tersedia = sisa_stok_batch(session, batch)
+        if data.volume_batch_liter > tersedia + 1e-9:
+            raise HTTPException(400, f"Stok batch tidak cukup. Tersedia {tersedia} liter.")
+    elif data.volume_batch_liter is not None:
+        raise HTTPException(400, "Pilih batch sumber sebelum mengisi volume konsentrat batch")
+
+    x = JadamAplikasi(
+        proyek_id=proyek_id,
+        **data.model_dump(exclude={"tanggal", "volume_batch_liter"}),
+        tanggal=data.tanggal or date.today()
+    )
     session.add(x)
+    session.flush()
+    if batch is not None:
+        session.add(JadamMutasiStok(
+            proyek_id=proyek_id,
+            batch_id=batch.id,
+            aplikasi_id=x.id,
+            volume_keluar_liter=data.volume_batch_liter,
+            tanggal=x.tanggal,
+        ))
     session.commit()
     session.refresh(x)
-    return x
+    return {**x.model_dump(), "volume_batch_liter": data.volume_batch_liter}
 
 
 @app.delete("/proyek/{proyek_id}/jadam/aplikasi/{aplikasi_id}")
@@ -1130,6 +1202,9 @@ def hapus_aplikasi_jadam(proyek_id: int, aplikasi_id: int, user: User = Depends(
     x = session.get(JadamAplikasi, aplikasi_id)
     if not x or x.proyek_id != proyek_id:
         raise HTTPException(404, "Catatan aplikasi tidak ditemukan")
+    mutasi = session.exec(select(JadamMutasiStok).where(JadamMutasiStok.aplikasi_id == aplikasi_id)).all()
+    for item in mutasi:
+        session.delete(item)
     session.delete(x)
     session.commit()
     return {"ok": True}
