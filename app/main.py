@@ -544,14 +544,20 @@ def admin_ubah_master_input_jadam(kode: str, data: dict, _: User = Depends(admin
         value = ratio.get(field)
         if value is not None and (not isinstance(value, (int, float)) or value <= 0):
             raise HTTPException(400, f"Rasio {field} harus > 0 atau null")
+    merged = {**profil[kode], **data}
+    for field in ("nama", "fungsi", "kategori", "status_resep", "penyimpanan", "apd"):
+        if not isinstance(merged.get(field), str) or not merged[field].strip():
+            raise HTTPException(400, f"Field {field} wajib berupa teks")
+    if not isinstance(merged.get("rasio_konsentrat_air"), dict):
+        raise HTTPException(400, "rasio_konsentrat_air harus berupa objek")
     row = session.get(JadamMasterConfig, f"input:{kode}")
     if not row:
-        row = JadamMasterConfig(kunci=f"input:{kode}", data=data)
+        row = JadamMasterConfig(kunci=f"input:{kode}", data=merged)
     else:
-        row.data = data
+        row.data = merged
     session.add(row)
     session.commit()
-    return {"ok": True, "kode": kode, "data": data}
+    return {"ok": True, "kode": kode, "data": merged}
 
 
 @app.put("/admin/jadam/master/tanaman/{kunci}")
@@ -573,14 +579,17 @@ def admin_ubah_kalibrasi_jadam(kunci: str, data: dict, _: User = Depends(admin_a
             raise HTTPException(400, f"Jadwal {kode}: hari terakhir sebelum hari pertama")
         if event.get("mode") not in ("terjadwal", "berdasarkan_pengamatan", "pendamping_aplikasi"):
             raise HTTPException(400, f"Mode jadwal {kode} tidak valid")
+    current = konfigurasi_jadam(session)[1].get(kunci, {})
+    merged = {**current, **data}
+    merged["aplikasi"] = {**current.get("aplikasi", {}), **aplikasi}
     row = session.get(JadamMasterConfig, f"tanaman:{kunci}")
     if not row:
-        row = JadamMasterConfig(kunci=f"tanaman:{kunci}", data=data)
+        row = JadamMasterConfig(kunci=f"tanaman:{kunci}", data=merged)
     else:
-        row.data = data
+        row.data = merged
     session.add(row)
     session.commit()
-    return {"ok": True, "tanaman": kunci, "data": data}
+    return {"ok": True, "tanaman": kunci, "data": merged}
 
 
 @app.get("/admin/parameter")
