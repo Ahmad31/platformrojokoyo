@@ -58,6 +58,14 @@ class Tanaman(SQLModel, table=True):
     data: dict = Field(default_factory=dict, sa_column=Column(JSON))
 
 
+class RencanaJadam(SQLModel, table=True):
+    """Snapshot rencana JADAM ketika proyek dibuat; tidak berubah saat master tanaman diedit."""
+    proyek_id: int = Field(foreign_key="proyek.id", primary_key=True)
+    dibuat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    versi: int = 1
+    data: dict = Field(default_factory=dict, sa_column=Column(JSON))
+
+
 class Parameter(SQLModel, table=True):
     kunci: str = Field(primary_key=True)
     nilai: float
@@ -294,6 +302,59 @@ def daftar_tanaman(session: Session = Depends(get_session)):
     return [{"kunci": t.kunci, "nama": t.nama, "jenis": t.jenis} for t in session.exec(select(Tanaman)).all()]
 
 
+def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
+    """Susun rencana indikatif per proyek; pestisida tetap berbasis pemantauan, bukan kalender semprot."""
+    ha = p.luas_m2 / 10_000
+    nama_proyek = p.nama
+    daftar = []
+    for item in crop.get("kebutuhan", []):
+        nama = item.get("nama", "")
+        upper = nama.upper()
+        jenis = next((k for k in ("JMS", "JLF", "JS", "JHS", "JWA") if k in upper), None)
+        if not jenis:
+            continue
+        pestisida = jenis in ("JS", "JHS", "JWA") or item.get("kategori") == "pestisida"
+        jumlah = round(float(item.get("per_ha", 0)) * ha, 2)
+        if pestisida:
+            tahap = "Sesuai hasil pengamatan; tidak dijadwalkan otomatis"
+            status_rencana = "kondisional"
+            tanggal_target = None
+            instruksi = "Siapkan hanya bila hasil pemantauan menunjukkan sasaran yang relevan. Identifikasi penyebab, uji area kecil, dan ikuti dosis tervalidasi."
+        else:
+            tahap = "Persiapan awal dan pemeliharaan sesuai kebutuhan tanaman"
+            status_rencana = "direncanakan"
+            tanggal_target = p.tanggal_mulai.isoformat()
+            instruksi = "Volume adalah estimasi awal dari data master per hektare; validasi dosis, konsentrasi, dan kebutuhan aktual sebelum produksi."
+        daftar.append({
+            "kode": jenis, "nama": nama, "kategori": item.get("kategori"),
+            "jumlah_indikatif": jumlah, "satuan": item.get("satuan", "liter"),
+            "status_rencana": status_rencana, "tanggal_target_produksi": tanggal_target,
+            "tahap_penggunaan": tahap, "catatan_master": item.get("catatan", ""),
+            "instruksi": instruksi,
+        })
+    return {
+        "proyek": {"nama": nama_proyek, "luas_m2": p.luas_m2, "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
+        "dasar_perhitungan": "Skala luas = luas proyek / 10.000 m². Angka dari master tanaman adalah estimasi awal, bukan dosis baku atau instruksi aplikasi.",
+        "input": daftar,
+        "aturan": [
+            "JMS/JLF direncanakan untuk kebutuhan budidaya; waktu mulai produksi harus disesuaikan dengan proses, suhu, dan pemeriksaan batch.",
+            "JS/JHS/JWA bersifat kondisional dan tidak dibuat sebagai jadwal semprot rutin.",
+            "JWA adalah bahan pembasah/pendukung aplikasi, bukan pestisida mandiri.",
+            "Simpan batas pakai hanya setelah mempertimbangkan jenis input, proses, kondisi simpan, dan pemeriksaan mutu.",
+        ],
+    }
+
+
+def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
+    row = session.get(RencanaJadam, p.id)
+    if row:
+        return row.data
+    data = buat_rencana_jadam(p, crop)
+    session.add(RencanaJadam(proyek_id=p.id, data=data))
+    session.commit()
+    return data
+
+
 @app.post("/proyek", response_model=Proyek, status_code=201)
 def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     if not session.get(Tanaman, kunci_tanaman(data.nama_tanaman)):
@@ -311,12 +372,25 @@ def buat_proyek(data: ProyekIn, user: User = Depends(user_aktif), session: Sessi
     session.add(proyek)
     session.commit()
     session.refresh(proyek)
+    tanaman = session.get(Tanaman, proyek.nama_tanaman)
+    if tanaman:
+        session.add(RencanaJadam(proyek_id=proyek.id, data=buat_rencana_jadam(proyek, crop_dict(tanaman))))
+        session.commit()
     return proyek
 
 
 @app.get("/proyek")
 def daftar_proyek(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     return session.exec(select(Proyek).where(Proyek.user_id == user.id)).all()
+
+
+@app.get("/proyek/{proyek_id}/jadam/rencana")
+def rencana_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tanaman = session.get(Tanaman, p.nama_tanaman)
+    if not tanaman:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    return pastikan_rencana_jadam(session, p, crop_dict(tanaman))
 
 
 @app.get("/proyek/{proyek_id}/analisis")
