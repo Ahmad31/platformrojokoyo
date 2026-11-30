@@ -328,139 +328,215 @@ def konfigurasi_jadam(session: Session) -> tuple[dict, dict]:
 
 
 def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = None, kalibrasi_master: Optional[dict] = None) -> dict:
-    """Hitung kebutuhan dari kalibrasi aplikasi; data yang belum tersedia ditandai, bukan ditebak."""
+    """Prediksi kebutuhan JADAM dari kalibrasi per input/fase; nilai yang belum tervalidasi tidak ditebak."""
     profil_master = profil_master or JADAM_MASTER
     kalibrasi_master = kalibrasi_master or JADAM_KALIBRASI_TANAMAN
     ha = p.luas_m2 / 10_000
     kalibrasi = kalibrasi_master.get(p.nama_tanaman, {})
-    volume_ha = kalibrasi.get("volume_larutan_liter_per_ha")
-    volume_per_aplikasi_global = round(float(volume_ha) * ha, 2) if volume_ha is not None else None
-    kalibrasi_per_input = any(x.get("volume_larutan_liter_per_ha") is not None for x in kalibrasi.get("aplikasi", {}).values())
+    volume_ha_global = kalibrasi.get("volume_larutan_liter_per_ha")
     daftar = []
 
     for kode, profil in profil_master.items():
-        event = kalibrasi.get("aplikasi", {}).get(kode)
-        if not event:
+        event_master = kalibrasi.get("aplikasi", {}).get(kode)
+        if not event_master:
             continue
-
-        mode = event.get("mode", "terjadwal")
-        kondisional = mode == "berdasarkan_pengamatan"
-        pendamping = mode == "pendamping_aplikasi"
-        first_day = int(event.get("hari_pertama", 0))
-        interval = int(event.get("ulang_hari", 0))
-        last_day = int(event.get("hari_terakhir", first_day))
-        if kondisional or pendamping:
-            jumlah_aplikasi = None
-        elif interval > 0 and last_day >= first_day:
-            jumlah_aplikasi = ((last_day - first_day) // interval) + 1
-        else:
-            jumlah_aplikasi = 1
+        fase_events = event_master.get("fases") if isinstance(event_master, dict) else None
+        if not isinstance(fase_events, list) or not fase_events:
+            fase_events = [event_master]
 
         rasio = profil.get("rasio_konsentrat_air") or {}
         bagian_konsentrat = rasio.get("bagian_konsentrat")
         bagian_air = rasio.get("bagian_air")
-        rasio_valid = bagian_konsentrat is not None and bagian_air is not None and rasio.get("status") == "tervalidasi"
+        rasio_valid = (
+            bagian_konsentrat is not None and bagian_air is not None
+            and rasio.get("status") == "tervalidasi"
+            and float(bagian_konsentrat) + float(bagian_air) > 0
+        )
         fraksi_konsentrat = (
             float(bagian_konsentrat) / (float(bagian_konsentrat) + float(bagian_air))
-            if rasio_valid and float(bagian_konsentrat) + float(bagian_air) > 0 else None
+            if rasio_valid else None
         )
-        volume_ha_event = event.get("volume_larutan_liter_per_ha", volume_ha)
-        volume_per_aplikasi = round(float(volume_ha_event) * ha, 2) if volume_ha_event is not None else None
-        konsentrat_per_aplikasi = (
-            round(volume_per_aplikasi * fraksi_konsentrat, 2)
-            if volume_per_aplikasi is not None and fraksi_konsentrat is not None else None
+
+        detail_fase = []
+        total_larutan = 0.0
+        total_konsentrat = 0.0
+        jumlah_aplikasi_total = 0
+        ada_jadwal_terjadwal = False
+        semua_volume_terkalibrasi = True
+        semua_konsentrat_terhitung = True
+        tanggal_produksi_awal = None
+        tanggal_produksi_akhir = None
+        tanggal_penggunaan_pertama = None
+        tanggal_penggunaan_terakhir = None
+        mode_list = []
+
+        for index, event in enumerate(fase_events):
+            mode = event.get("mode", "terjadwal")
+            if mode not in ("terjadwal", "berdasarkan_pengamatan", "pendamping_aplikasi"):
+                mode = "terjadwal"
+            mode_list.append(mode)
+            kondisional = mode == "berdasarkan_pengamatan"
+            pendamping = mode == "pendamping_aplikasi"
+            fase = str(event.get("fase") or event.get("nama_fase") or f"Fase {index + 1}")
+            first_day = int(event.get("hari_pertama", 0))
+            interval = int(event.get("ulang_hari", 0))
+            last_day = int(event.get("hari_terakhir", first_day))
+
+            if kondisional or pendamping:
+                jumlah_aplikasi = None
+            elif interval > 0 and last_day >= first_day:
+                jumlah_aplikasi = ((last_day - first_day) // interval) + 1
+            else:
+                jumlah_aplikasi = 1
+
+            volume_ha_event = event.get("volume_larutan_liter_per_ha", volume_ha_global)
+            volume_per_aplikasi = round(float(volume_ha_event) * ha, 3) if volume_ha_event is not None else None
+            konsentrat_per_aplikasi = (
+                round(volume_per_aplikasi * fraksi_konsentrat, 3)
+                if volume_per_aplikasi is not None and fraksi_konsentrat is not None
+                and not kondisional and not pendamping else None
+            )
+            total_larutan_event = (
+                round(volume_per_aplikasi * jumlah_aplikasi, 3)
+                if volume_per_aplikasi is not None and jumlah_aplikasi is not None else None
+            )
+            total_konsentrat_event = (
+                round(konsentrat_per_aplikasi * jumlah_aplikasi, 3)
+                if konsentrat_per_aplikasi is not None and jumlah_aplikasi is not None else None
+            )
+
+            tanggal_penggunaan = p.tanggal_mulai + timedelta(days=first_day)
+            tanggal_akhir = p.tanggal_mulai + timedelta(days=last_day)
+            lead_min = profil.get("waktu_proses_hari_min")
+            lead_max = profil.get("waktu_proses_hari_max")
+            mulai_produksi = (
+                tanggal_penggunaan - timedelta(days=int(lead_max))
+                if lead_max is not None and not kondisional and not pendamping else None
+            )
+            batas_mulai_produksi = (
+                tanggal_penggunaan - timedelta(days=int(lead_min))
+                if lead_min is not None and not kondisional and not pendamping else None
+            )
+
+            if mode == "terjadwal":
+                ada_jadwal_terjadwal = True
+                jumlah_aplikasi_total += int(jumlah_aplikasi or 0)
+                if volume_per_aplikasi is None:
+                    semua_volume_terkalibrasi = False
+                else:
+                    total_larutan += total_larutan_event or 0.0
+                if total_konsentrat_event is None:
+                    semua_konsentrat_terhitung = False
+                else:
+                    total_konsentrat += total_konsentrat_event
+                if tanggal_penggunaan_pertama is None or tanggal_penggunaan.isoformat() < tanggal_penggunaan_pertama:
+                    tanggal_penggunaan_pertama = tanggal_penggunaan.isoformat()
+                if tanggal_penggunaan_terakhir is None or tanggal_akhir.isoformat() > tanggal_penggunaan_terakhir:
+                    tanggal_penggunaan_terakhir = tanggal_akhir.isoformat()
+                if mulai_produksi:
+                    if tanggal_produksi_awal is None or mulai_produksi < date.fromisoformat(tanggal_produksi_awal):
+                        tanggal_produksi_awal = mulai_produksi.isoformat()
+                if batas_mulai_produksi:
+                    if tanggal_produksi_akhir is None or batas_mulai_produksi < date.fromisoformat(tanggal_produksi_akhir):
+                        tanggal_produksi_akhir = batas_mulai_produksi.isoformat()
+
+            detail_fase.append({
+                "fase": fase,
+                "mode": mode,
+                "hari_pertama": first_day,
+                "hari_terakhir": last_day,
+                "interval_hari": interval or None,
+                "jumlah_aplikasi_terjadwal": jumlah_aplikasi,
+                "volume_larutan_liter_per_ha": volume_ha_event,
+                "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
+                "total_larutan_liter": total_larutan_event,
+                "konsentrat_per_aplikasi_liter": konsentrat_per_aplikasi,
+                "total_konsentrat_liter": total_konsentrat_event,
+                "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
+                "tanggal_penggunaan_pertama": tanggal_penggunaan.isoformat(),
+                "tanggal_penggunaan_terakhir": tanggal_akhir.isoformat(),
+                "tanggal_mulai_produksi": mulai_produksi.isoformat() if mulai_produksi else None,
+                "tanggal_mulai_produksi_terakhir": batas_mulai_produksi.isoformat() if batas_mulai_produksi else None,
+            })
+
+        total_larutan_final = round(total_larutan, 3) if ada_jadwal_terjadwal and semua_volume_terkalibrasi else None
+        total_konsentrat_final = round(total_konsentrat, 3) if ada_jadwal_terjadwal and semua_konsentrat_terhitung else None
+        konsentrat_per_aplikasi = next(
+            (x["konsentrat_per_aplikasi_liter"] for x in detail_fase if x["konsentrat_per_aplikasi_liter"] is not None),
+            None,
         )
-        total_konsentrat = (
-            round(konsentrat_per_aplikasi * jumlah_aplikasi, 2)
-            if konsentrat_per_aplikasi is not None and jumlah_aplikasi is not None else None
+        volume_per_aplikasi = next(
+            (x["volume_larutan_per_aplikasi_liter"] for x in detail_fase if x["mode"] == "terjadwal"),
+            None,
         )
+
         batch_acuan = profil.get("batch_acuan_liter")
         skala_resep = (
-            total_konsentrat / float(batch_acuan)
-            if total_konsentrat is not None and batch_acuan is not None and float(batch_acuan) > 0 else None
+            total_konsentrat_final / float(batch_acuan)
+            if total_konsentrat_final is not None and batch_acuan is not None and float(batch_acuan) > 0 else None
         )
         jumlah_batch_penuh = (
-            math.ceil(total_konsentrat / float(batch_acuan))
-            if total_konsentrat is not None and total_konsentrat > 0
+            math.ceil(total_konsentrat_final / float(batch_acuan))
+            if total_konsentrat_final is not None and total_konsentrat_final > 0
             and batch_acuan is not None and float(batch_acuan) > 0 else None
         )
         volume_produksi_batch_penuh = (
-            round(jumlah_batch_penuh * float(batch_acuan), 2)
-            if jumlah_batch_penuh is not None else None
+            round(jumlah_batch_penuh * float(batch_acuan), 3) if jumlah_batch_penuh is not None else None
         )
         potensi_sisa_batch = (
-            round(volume_produksi_batch_penuh - total_konsentrat, 2)
+            round(volume_produksi_batch_penuh - total_konsentrat_final, 3)
             if volume_produksi_batch_penuh is not None else None
         )
-        skala_resep_batch_penuh = float(jumlah_batch_penuh) if jumlah_batch_penuh is not None else None
         bahan_batch_penuh = (
             [
-                {
-                    "bahan": bahan["bahan"],
-                    "jumlah": round(float(bahan["jumlah"]) * skala_resep_batch_penuh, 3),
-                    "satuan": bahan["satuan"],
-                }
+                {"bahan": bahan["bahan"], "jumlah": round(float(bahan["jumlah"]) * jumlah_batch_penuh, 3), "satuan": bahan["satuan"]}
                 for bahan in profil.get("bahan_resep", [])
-            ]
-            if skala_resep_batch_penuh is not None else None
+            ] if jumlah_batch_penuh is not None else None
         )
         bahan_produksi_estimasi = (
             [
-                {
-                    "bahan": bahan["bahan"],
-                    "jumlah": round(float(bahan["jumlah"]) * skala_resep, 3),
-                    "satuan": bahan["satuan"],
-                }
+                {"bahan": bahan["bahan"], "jumlah": round(float(bahan["jumlah"]) * skala_resep, 3), "satuan": bahan["satuan"]}
                 for bahan in profil.get("bahan_resep", [])
-            ]
-            if skala_resep is not None else None
+            ] if skala_resep is not None else None
         )
 
-        tanggal_penggunaan = p.tanggal_mulai + timedelta(days=first_day)
-        lead_min = profil.get("waktu_proses_hari_min")
-        lead_max = profil.get("waktu_proses_hari_max")
-        tanggal_produksi_awal = (
-            tanggal_penggunaan - timedelta(days=int(lead_max))
-            if lead_max is not None and not kondisional and not pendamping else None
-        )
-        tanggal_produksi_akhir = (
-            tanggal_penggunaan - timedelta(days=int(lead_min))
-            if lead_min is not None and not kondisional and not pendamping else None
-        )
-        if kondisional:
+        if not ada_jadwal_terjadwal and "berdasarkan_pengamatan" in mode_list:
             status = "kondisional"
-            instruksi = "Tidak dijadwalkan otomatis. Catat organisme/gejala, tingkat serangan, dan keputusan setelah pemantauan; uji skala kecil sebelum aplikasi luas."
-        elif pendamping:
+            instruksi = "Tidak dijadwalkan otomatis. Catat organisme/gejala dan keputusan setelah pemantauan; uji skala kecil sebelum aplikasi luas."
+        elif not ada_jadwal_terjadwal and "pendamping_aplikasi" in mode_list:
             status = "pendamping_kondisional"
-            instruksi = "Hanya dihitung saat larutan semprot pasangan benar-benar digunakan; bukan input mandiri."
+            instruksi = "Hanya dihitung saat larutan pasangan benar-benar digunakan; bukan input mandiri."
+        elif total_konsentrat_final is not None:
+            status = "siap_dihitung"
+            instruksi = "Kuantitas dihitung dari kalibrasi volume dan rasio berstatus tervalidasi. Tinjau hasil pada tiap fase."
         else:
-            status = "siap_dihitung" if volume_per_aplikasi is not None and fraksi_konsentrat is not None else "direncanakan_belum_terkalibrasi"
-            instruksi = "Jadwal berasal dari data master tanaman. Kuantitas hanya dapat dihitung jika volume aplikasi dan rasio pengenceran telah dikalibrasi/ditandai tervalidasi."
+            status = "direncanakan_belum_terkalibrasi"
+            instruksi = "Jadwal tersedia, tetapi kebutuhan kuantitatif menunggu kalibrasi volume aplikasi dan rasio pengenceran tervalidasi."
 
         daftar.append({
             "kode": kode,
             "nama": profil["nama"],
             "fungsi": profil["fungsi"],
             "kategori": profil["kategori"],
-            "mode": mode,
+            "mode": mode_list[0] if len(set(mode_list)) == 1 else "multi_fase",
             "status_rencana": status,
             "luas_ha": round(ha, 6),
-            "jumlah_aplikasi_terjadwal": jumlah_aplikasi,
-            "hari_penggunaan_pertama": first_day,
-            "tanggal_penggunaan_pertama": tanggal_penggunaan.isoformat(),
-            "interval_hari": interval or None,
-            "hari_penggunaan_terakhir": last_day,
-            "tanggal_mulai_produksi": tanggal_produksi_awal.isoformat() if tanggal_produksi_awal else None,
-            "tanggal_mulai_produksi_terakhir": tanggal_produksi_akhir.isoformat() if tanggal_produksi_akhir else None,
-            "lead_time_proses_hari_min": lead_min,
-            "lead_time_proses_hari_max": lead_max,
+            "jumlah_aplikasi_terjadwal": jumlah_aplikasi_total if ada_jadwal_terjadwal else None,
+            "hari_penggunaan_pertama": min((x["hari_pertama"] for x in fase_events), default=0),
+            "tanggal_penggunaan_pertama": tanggal_penggunaan_pertama,
+            "tanggal_penggunaan_terakhir": tanggal_penggunaan_terakhir,
+            "interval_hari": None,
+            "tanggal_mulai_produksi": tanggal_produksi_awal,
+            "tanggal_mulai_produksi_terakhir": tanggal_produksi_akhir,
+            "lead_time_proses_hari_min": profil.get("waktu_proses_hari_min"),
+            "lead_time_proses_hari_max": profil.get("waktu_proses_hari_max"),
             "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
-            "volume_larutan_liter_per_ha": volume_ha_event,
-            "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
+            "volume_larutan_liter_per_ha": volume_ha_global,
+            "status_kalibrasi_volume": "terkalibrasi_per_fase" if semua_volume_terkalibrasi and ada_jadwal_terjadwal else "belum_terkalibrasi",
             "rasio_konsentrat_air": rasio,
             "konsentrat_per_aplikasi_liter": konsentrat_per_aplikasi,
-            "total_konsentrat_terjadwal_liter": total_konsentrat,
-            "estimasi_total_larutan_liter": round(volume_per_aplikasi * jumlah_aplikasi, 2) if volume_per_aplikasi is not None and jumlah_aplikasi is not None else None,
+            "total_konsentrat_terjadwal_liter": total_konsentrat_final,
+            "estimasi_total_larutan_liter": total_larutan_final,
             "batch_acuan_liter": batch_acuan,
             "skala_resep": round(skala_resep, 5) if skala_resep is not None else None,
             "jumlah_batch_penuh": jumlah_batch_penuh,
@@ -477,25 +553,30 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "penyimpanan": profil.get("penyimpanan"),
             "apd": profil.get("apd"),
             "sumber_referensi": profil.get("sumber_referensi", []),
+            "detail_fase": detail_fase,
             "instruksi": instruksi,
         })
 
     return {
         "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
         "kalibrasi": {
-            "volume_larutan_liter_per_ha": volume_ha,
-            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi_global,
-            "status": "terkalibrasi" if volume_ha is not None else "terkalibrasi_per_input" if kalibrasi_per_input else "belum_terkalibrasi",
+            "volume_larutan_liter_per_ha": volume_ha_global,
+            "status": "terkalibrasi_per_fase" if any(
+                event.get("volume_larutan_liter_per_ha") is not None
+                for item in kalibrasi.get("aplikasi", {}).values()
+                for event in (item.get("fases", []) if isinstance(item, dict) and isinstance(item.get("fases"), list) else [item])
+                if isinstance(event, dict)
+            ) else "belum_terkalibrasi",
             "panduan": kalibrasi.get("metode_kalibrasi", "Kalibrasi alat dan metode aplikasi pada area ukur sebelum menghitung volume."),
         },
-        "dasar_perhitungan": "Volume konsentrat dihitung dari volume larutan hasil kalibrasi × fraksi konsentrat pada rasio air. Estimasi lama per_ha di data kebutuhan tanaman tidak digunakan sebagai stok produksi.",
+        "dasar_perhitungan": "Luas proyek dikonversi ke hektare. Volume larutan dihitung per fase dari hasil kalibrasi L/ha; konsentrat hanya dihitung bila rasio input berstatus tervalidasi. Fase kondisional tidak dipaksakan menjadi jadwal otomatis.",
         "input": daftar,
         "peringatan": [
-            "Perhitungan kuantitas final memerlukan kalibrasi volume larutan per hektare dan SOP rasio pengenceran.",
-            "Parameter None berarti belum tersedia/tervalidasi; sistem tidak mengasumsikan angka.",
-            "JS dan JHS hanya berdasarkan pengamatan. JWA hanya dihitung sebagai pendamping bila aplikasi campuran dilakukan.",
-            "Tanggal produksi hanya dihitung bila lead time proses sudah divalidasi pada profil input.",
-            "Tanggal siap dan batas pakai batch tetap harus ditetapkan melalui pemeriksaan aktual dan SOP penyimpanan.",
+            "Angka kebutuhan adalah estimasi per proyek berdasarkan data kalibrasi; hasil aktual dapat berubah menurut tajuk, alat, cuaca, dan cara aplikasi.",
+            "Fase yang belum memiliki volume L/ha atau rasio tervalidasi tidak diberi angka kebutuhan konsentrat.",
+            "JS dan JHS tetap berdasarkan pengamatan; JWA hanya dihitung saat benar-benar menjadi pendamping aplikasi.",
+            "Bahan resep dan jumlah batch adalah estimasi kebutuhan produksi, bukan instruksi pencampuran. Ikuti SOP dan APD, terutama untuk bahan korosif.",
+            "Tanggal siap dan batas pakai batch harus ditetapkan melalui pemeriksaan mutu dan SOP penyimpanan.",
         ],
     }
 
@@ -657,20 +738,28 @@ def admin_ubah_kalibrasi_jadam(kunci: str, data: dict, _: User = Depends(admin_a
         raise HTTPException(400, "aplikasi harus berupa objek")
     kode_valid = set(JADAM_MASTER)
     for kode, event in aplikasi.items():
-        if not isinstance(event, dict):
-            raise HTTPException(400, f"Konfigurasi jadwal {kode} harus berupa objek")
         if kode not in kode_valid:
             raise HTTPException(400, f"Kode input tidak dikenal: {kode}")
-        first, interval, last = event.get("hari_pertama", 0), event.get("ulang_hari", 0), event.get("hari_terakhir", 0)
-        if any(not isinstance(x, int) or x < 0 for x in (first, interval, last)):
-            raise HTTPException(400, f"Jadwal {kode}: hari harus bilangan bulat >= 0")
-        if last < first:
-            raise HTTPException(400, f"Jadwal {kode}: hari terakhir sebelum hari pertama")
-        if event.get("mode") not in ("terjadwal", "berdasarkan_pengamatan", "pendamping_aplikasi"):
-            raise HTTPException(400, f"Mode jadwal {kode} tidak valid")
-        event_volume = event.get("volume_larutan_liter_per_ha")
-        if event_volume is not None and (not isinstance(event_volume, (int, float)) or event_volume <= 0):
-            raise HTTPException(400, f"Volume kalibrasi event {kode} harus > 0 atau null")
+        if not isinstance(event, dict):
+            raise HTTPException(400, f"Konfigurasi jadwal {kode} harus berupa objek")
+        fase_events = event.get("fases") if isinstance(event.get("fases"), list) else [event]
+        if not fase_events:
+            raise HTTPException(400, f"Jadwal {kode}: daftar fase tidak boleh kosong")
+        for nomor, fase_event in enumerate(fase_events, start=1):
+            if not isinstance(fase_event, dict):
+                raise HTTPException(400, f"Jadwal {kode} fase {nomor} harus berupa objek")
+            first = fase_event.get("hari_pertama", 0)
+            interval = fase_event.get("ulang_hari", 0)
+            last = fase_event.get("hari_terakhir", first)
+            if any(not isinstance(x, int) or x < 0 for x in (first, interval, last)):
+                raise HTTPException(400, f"Jadwal {kode} fase {nomor}: hari harus bilangan bulat >= 0")
+            if last < first:
+                raise HTTPException(400, f"Jadwal {kode} fase {nomor}: hari terakhir sebelum hari pertama")
+            if fase_event.get("mode", "terjadwal") not in ("terjadwal", "berdasarkan_pengamatan", "pendamping_aplikasi"):
+                raise HTTPException(400, f"Mode jadwal {kode} fase {nomor} tidak valid")
+            event_volume = fase_event.get("volume_larutan_liter_per_ha")
+            if event_volume is not None and (not isinstance(event_volume, (int, float)) or event_volume <= 0):
+                raise HTTPException(400, f"Volume kalibrasi {kode} fase {nomor} harus > 0 atau null")
     current = konfigurasi_jadam(session)[1].get(kunci, {})
     merged = {**current, **data}
     merged["aplikasi"] = {**current.get("aplikasi", {}), **aplikasi}
