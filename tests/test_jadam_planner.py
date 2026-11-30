@@ -3,6 +3,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from app.main import buat_rencana_jadam, hitung_rekomendasi_stok_jadam
+from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
 
 
 class JadamPlannerTests(unittest.TestCase):
@@ -104,6 +105,31 @@ class JadamPlannerTests(unittest.TestCase):
         self.assertAlmostEqual(item["total_konsentrat_terjadwal_liter"], 90 / 21, places=2)
         self.assertEqual(len(item["detail_fase"]), 2)
         self.assertEqual(item["detail_fase"][1]["fase"], "Generatif")
+
+
+    def test_seedling_does_not_require_jms_and_root_treatment_is_optional(self):
+        for crop_key in ("cabai_rawit", "tomat"):
+            crop = CROPS[crop_key]
+            semai = next(x for x in crop["langkah"] if x[1] == "Semai")
+            pindah = next(x for x in crop["langkah"] if x[1] == "Pindah tanam")
+            self.assertNotIn("JMS", semai[2].upper())
+            self.assertIn("opsional", pindah[2].lower())
+
+            jms = JADAM_KALIBRASI_TANAMAN[crop_key]["aplikasi"]["JMS"]
+            self.assertEqual(jms["fases"][0]["hari_pertama"], 20)
+            self.assertEqual(jms["fases"][0]["mode"], "terjadwal")
+            self.assertEqual(jms["fases"][1]["hari_pertama"], 30)
+            self.assertEqual(jms["fases"][1]["mode"], "berdasarkan_pengamatan")
+
+    def test_jms_planner_separates_soil_preparation_and_optional_root_treatment(self):
+        self.calibration["cabai_rawit"]["aplikasi"]["JMS"] = JADAM_KALIBRASI_TANAMAN["cabai_rawit"]["aplikasi"]["JMS"]
+        plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
+        item = plan["input"][0]
+        self.assertEqual(item["tanggal_penggunaan_pertama"], "2026-12-21")
+        self.assertEqual(item["tanggal_mulai_produksi"], "2026-12-19")
+        self.assertEqual(item["detail_fase"][0]["fase"], "Persiapan tanah sebelum pindah tanam")
+        self.assertEqual(item["detail_fase"][1]["mode"], "berdasarkan_pengamatan")
+        self.assertIsNone(item["detail_fase"][1]["total_larutan_liter"])
 
     def test_stock_recommendation_uses_only_ready_stock(self):
         plan = {
