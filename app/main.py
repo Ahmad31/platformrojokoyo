@@ -445,6 +445,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "indikator_kesiapan": profil.get("indikator_kesiapan", []),
             "penyimpanan": profil.get("penyimpanan"),
             "apd": profil.get("apd"),
+            "sumber_referensi": profil.get("sumber_referensi", []),
             "instruksi": instruksi,
         })
 
