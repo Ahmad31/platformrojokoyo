@@ -573,6 +573,170 @@ def agenda(user: User = Depends(user_aktif), session: Session = Depends(get_sess
 
 
 # ---------- Tahap 5: Panen, penjualan, laporan ----------
+
+# ---------- Manajemen input JADAM ----------
+class JadamBatch(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    jenis: str
+    nama_batch: str = ""
+    volume_liter: float = Field(gt=0)
+    tanggal_produksi: date
+    perkiraan_siap: Optional[date] = None
+    tanggal_siap: Optional[date] = None
+    batas_pakai: Optional[date] = None
+    status_mutu: str = "belum_diperiksa"
+    kondisi_simpan: str = ""
+    catatan: str = ""
+
+
+class JadamBatchIn(SQLModel):
+    jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
+    nama_batch: str = Field(default="", max_length=100)
+    volume_liter: float = Field(gt=0)
+    tanggal_produksi: Optional[date] = None
+    perkiraan_siap: Optional[date] = None
+    tanggal_siap: Optional[date] = None
+    batas_pakai: Optional[date] = None
+    status_mutu: Literal["belum_diperiksa", "layak", "tidak_layak"] = "belum_diperiksa"
+    kondisi_simpan: str = Field(default="", max_length=300)
+    catatan: str = Field(default="", max_length=1000)
+
+
+class JadamAplikasi(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    batch_id: Optional[int] = Field(default=None, foreign_key="jadambatch.id")
+    tanggal: date
+    jenis: str
+    volume_liter: float = Field(gt=0)
+    pengenceran: str = ""
+    sasaran: str = ""
+    dasar_aplikasi: str = ""
+    cuaca: str = ""
+    hasil_pengamatan: str = ""
+    catatan: str = ""
+
+
+class JadamAplikasiIn(SQLModel):
+    batch_id: Optional[int] = None
+    tanggal: Optional[date] = None
+    jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
+    volume_liter: float = Field(gt=0)
+    pengenceran: str = Field(default="", max_length=100)
+    sasaran: str = Field(default="", max_length=200)
+    dasar_aplikasi: str = Field(default="", max_length=300)
+    cuaca: str = Field(default="", max_length=100)
+    hasil_pengamatan: str = Field(default="", max_length=1000)
+    catatan: str = Field(default="", max_length=1000)
+
+
+def jadam_batch_out(x: JadamBatch) -> dict:
+    hari_ini = date.today()
+    if x.status_mutu == "tidak_layak":
+        status = "tidak_layak"
+    elif x.tanggal_siap is None or x.tanggal_siap > hari_ini or x.status_mutu != "layak":
+        status = "menunggu_pemeriksaan"
+    elif x.batas_pakai and x.batas_pakai < hari_ini:
+        status = "melewati_batas_pakai"
+    else:
+        status = "siap_digunakan"
+    return {**x.model_dump(), "status": status}
+
+
+@app.get("/proyek/{proyek_id}/jadam/batch")
+def daftar_batch_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    rows = session.exec(select(JadamBatch).where(JadamBatch.proyek_id == proyek_id).order_by(JadamBatch.tanggal_produksi.desc(), JadamBatch.id.desc())).all()
+    return [jadam_batch_out(x) for x in rows]
+
+
+@app.post("/proyek/{proyek_id}/jadam/batch", status_code=201)
+def tambah_batch_jadam(proyek_id: int, data: JadamBatchIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    produksi = data.tanggal_produksi or date.today()
+    if data.perkiraan_siap and data.perkiraan_siap < produksi:
+        raise HTTPException(400, "Perkiraan tanggal siap tidak boleh sebelum tanggal produksi")
+    if data.tanggal_siap and data.tanggal_siap < produksi:
+        raise HTTPException(400, "Tanggal siap tidak boleh sebelum tanggal produksi")
+    if data.batas_pakai and data.tanggal_siap and data.batas_pakai < data.tanggal_siap:
+        raise HTTPException(400, "Batas pakai tidak boleh sebelum tanggal siap")
+    x = JadamBatch(proyek_id=proyek_id, **data.model_dump(exclude={"tanggal_produksi"}), tanggal_produksi=produksi)
+    session.add(x)
+    session.commit()
+    session.refresh(x)
+    return jadam_batch_out(x)
+
+
+@app.patch("/proyek/{proyek_id}/jadam/batch/{batch_id}")
+def periksa_batch_jadam(proyek_id: int, batch_id: int, data: JadamBatchIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    x = session.get(JadamBatch, batch_id)
+    if not x or x.proyek_id != proyek_id:
+        raise HTTPException(404, "Batch JADAM tidak ditemukan")
+    if data.jenis != x.jenis or data.volume_liter != x.volume_liter or (data.tanggal_produksi or x.tanggal_produksi) != x.tanggal_produksi:
+        raise HTTPException(400, "Jenis, volume, dan tanggal produksi batch tidak dapat diubah melalui pemeriksaan")
+    if data.tanggal_siap and data.tanggal_siap < x.tanggal_produksi:
+        raise HTTPException(400, "Tanggal siap tidak boleh sebelum tanggal produksi")
+    if data.batas_pakai and data.tanggal_siap and data.batas_pakai < data.tanggal_siap:
+        raise HTTPException(400, "Batas pakai tidak boleh sebelum tanggal siap")
+    x.nama_batch, x.perkiraan_siap = data.nama_batch, data.perkiraan_siap
+    x.tanggal_siap, x.batas_pakai = data.tanggal_siap, data.batas_pakai
+    x.status_mutu, x.kondisi_simpan, x.catatan = data.status_mutu, data.kondisi_simpan, data.catatan
+    session.add(x)
+    session.commit()
+    session.refresh(x)
+    return jadam_batch_out(x)
+
+
+@app.delete("/proyek/{proyek_id}/jadam/batch/{batch_id}")
+def hapus_batch_jadam(proyek_id: int, batch_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    x = session.get(JadamBatch, batch_id)
+    if not x or x.proyek_id != proyek_id:
+        raise HTTPException(404, "Batch JADAM tidak ditemukan")
+    if session.exec(select(JadamAplikasi).where(JadamAplikasi.batch_id == batch_id)).first():
+        raise HTTPException(409, "Batch sudah tercatat dalam aplikasi; hapus/ubah catatan aplikasi terlebih dahulu")
+    session.delete(x)
+    session.commit()
+    return {"ok": True}
+
+
+@app.get("/proyek/{proyek_id}/jadam/aplikasi")
+def daftar_aplikasi_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    return session.exec(select(JadamAplikasi).where(JadamAplikasi.proyek_id == proyek_id).order_by(JadamAplikasi.tanggal.desc(), JadamAplikasi.id.desc())).all()
+
+
+@app.post("/proyek/{proyek_id}/jadam/aplikasi", status_code=201)
+def catat_aplikasi_jadam(proyek_id: int, data: JadamAplikasiIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    if data.batch_id:
+        batch = session.get(JadamBatch, data.batch_id)
+        if not batch or batch.proyek_id != proyek_id:
+            raise HTTPException(404, "Batch JADAM tidak ditemukan pada projek ini")
+        if batch.jenis != data.jenis:
+            raise HTTPException(400, "Jenis input tidak sama dengan batch yang dipilih")
+        if jadam_batch_out(batch)["status"] != "siap_digunakan":
+            raise HTTPException(400, "Batch belum dinyatakan layak dan siap digunakan")
+    x = JadamAplikasi(proyek_id=proyek_id, **data.model_dump(exclude={"tanggal"}), tanggal=data.tanggal or date.today())
+    session.add(x)
+    session.commit()
+    session.refresh(x)
+    return x
+
+
+@app.delete("/proyek/{proyek_id}/jadam/aplikasi/{aplikasi_id}")
+def hapus_aplikasi_jadam(proyek_id: int, aplikasi_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    x = session.get(JadamAplikasi, aplikasi_id)
+    if not x or x.proyek_id != proyek_id:
+        raise HTTPException(404, "Catatan aplikasi tidak ditemukan")
+    session.delete(x)
+    session.commit()
+    return {"ok": True}
+
+
 KATEGORI_BIAYA = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"]
 PETA_ESTIMASI = {"Benih": "benih", "Input JADAM": "input_jadam", "Tenaga kerja": "tenaga_kerja", "Air": "air"}
 
