@@ -134,7 +134,7 @@ export default function ManajemenJadam() {
             <td>{x.kebutuhan_konsentrat_liter == null ? "Belum dapat dihitung" : `${x.kebutuhan_konsentrat_liter} L`}</td>
             <td>{x.stok_layak_tersedia_liter} L</td>
             <td>{x.kekurangan_liter == null ? "—" : `${x.kekurangan_liter} L`}</td>
-            <td>{x.jumlah_batch_tambahan == null ? "Belum dapat dihitung" : `${x.jumlah_batch_tambahan} batch · ${x.volume_produksi_disarankan_liter ?? 0} L`}{x.bahan_produksi_disarankan?.map((b: any) => <div className="muted" key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>)}</td>
+            <td>{x.jumlah_batch_tambahan == null ? "Belum dapat dihitung" : `${x.jumlah_batch_tambahan} batch · ${x.volume_produksi_disarankan_liter ?? 0} L`}{x.bahan_produksi_disarankan?.map((b: any) => <div className="muted" key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>)}{x.jumlah_batch_tambahan > 0 && <button type="button" disabled={busy} onClick={() => { setB({ ...b, jenis: x.kode, volume_liter: String(x.volume_produksi_disarankan_liter), nama_batch: `Rekomendasi-${x.kode}-${hariIni()}` }); document.getElementById("jadam-produksi-form")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Gunakan rekomendasi</button>}</td>
             <td>{x.status === "stok_mencukupi" ? "Stok mencukupi" : x.status === "perlu_produksi" ? "Perlu produksi" : x.status === "resep_batch_belum_tersedia" ? "Resep/batch belum tersedia" : "Belum dapat dihitung"}</td>
           </tr>)}</tbody>
         </table></div>}
@@ -142,7 +142,7 @@ export default function ManajemenJadam() {
 
       <div className="card">
         <h3>1. Catat produksi batch</h3>
-        <form onSubmit={simpanBatch}>
+        <form id="jadam-produksi-form" onSubmit={simpanBatch}>
           <label>Jenis input</label>
           <select value={b.jenis} onChange={(e) => setB({ ...b, jenis: e.target.value })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
           <label>Nama / kode batch (opsional)</label>
