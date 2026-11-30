@@ -118,7 +118,7 @@ export default function ManajemenJadam() {
         <ul>{rencana.peringatan.map((x: string) => <li key={x}>{x}</li>)}</ul>
         <button type="button" disabled={busy} onClick={async () => {
           setBusy(true); setErr("");
-          try { const updated = await api<any>(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" }); setRencana(updated); }
+          try { await api<any>(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" }); await muat(); }
           catch (e: any) { setErr(e.message); }
           finally { setBusy(false); }
         }}>Perbarui rencana dari Data Master</button>
