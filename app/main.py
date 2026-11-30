@@ -644,6 +644,31 @@ def jadam_batch_out(x: JadamBatch) -> dict:
     return {**x.model_dump(), "status": status}
 
 
+@app.get("/proyek/{proyek_id}/jadam/kebutuhan")
+def kalkulator_kebutuhan_jadam(
+    proyek_id: int,
+    liter_per_1000m2: float,
+    jumlah_aplikasi: int,
+    user: User = Depends(user_aktif),
+    session: Session = Depends(get_session),
+):
+    """Hitung volume larutan berdasarkan luas aktual; bukan rekomendasi dosis biologis."""
+    p = proyek_milik(session, user, proyek_id)
+    if liter_per_1000m2 <= 0 or jumlah_aplikasi < 1 or jumlah_aplikasi > 100:
+        raise HTTPException(400, "Volume harus > 0 dan jumlah aplikasi 1-100")
+    per_aplikasi = p.luas_m2 / 1000 * liter_per_1000m2
+    total = per_aplikasi * jumlah_aplikasi
+    return {
+        "proyek": p.nama,
+        "luas_m2": p.luas_m2,
+        "liter_per_1000m2": liter_per_1000m2,
+        "jumlah_aplikasi": jumlah_aplikasi,
+        "volume_per_aplikasi_liter": round(per_aplikasi, 2),
+        "total_volume_liter": round(total, 2),
+        "catatan": "Masukkan volume larutan hasil kalibrasi alat semprot/aplikasi pada kondisi lahan aktual. Angka ini menghitung volume kerja, bukan dosis konsentrat atau jaminan efektivitas.",
+    }
+
+
 @app.get("/proyek/{proyek_id}/jadam/batch")
 def daftar_batch_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
