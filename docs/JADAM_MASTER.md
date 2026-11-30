@@ -39,6 +39,17 @@ Angka resep merupakan referensi dari materi JADAM, bukan jaminan bahwa setiap ba
 - Tugas produksi dan pemeriksaan batch dimasukkan ke agenda jika waktu proses sudah dikonfigurasi.
 - Umur simpan tidak diisi secara universal. Catat batas pakai setelah uji stabilitas dan SOP penyimpanan.
 
+
+## Perlakuan benih, semai, dan pindah tanam
+
+- JMS **bukan bahan wajib media semai**. Gunakan media pembibitan yang matang, bersih, berdrainase dan beraerasi baik; jangan menambahkan JMS hanya karena template langkah semai lama pernah menyebutkannya.
+- Perlakuan akar bibit sebelum pindah tanam menggunakan leaf mold water atau JMS encer adalah **opsional**, bukan prasyarat. Pilih berdasarkan kondisi bibit, kebersihan bahan, uji skala kecil, dan SOP lokal.
+- Jadwal JMS terjadwal pada cabai rawit dan tomat diarahkan ke **persiapan tanah sebelum pindah tanam** (offset hari ke-20 pada template). Perlakuan akar pada hari pindah tanam (offset hari ke-30) dicatat sebagai kegiatan berdasarkan pengamatan/keputusan operator, bukan kebutuhan otomatis.
+- Rasio pengenceran JMS di master masih berstatus contoh yang perlu validasi. Sistem tidak boleh menganggap 1:20 sebagai dosis baku atau menghitung kebutuhan konsentrat dari rasio tersebut sebelum kalibrasi dan validasi lokal.
+- Kangkung memiliki jadwal JMS pada persiapan bedengan; karena ditanam langsung, tidak ada tahap perlakuan akar bibit tray.
+
+Angka hari pada template adalah titik awal perencanaan, bukan rekomendasi universal untuk semua varietas, media, suhu, dan kondisi lahan. Sesuaikan tanggal pindah tanam dengan umur serta mutu bibit aktual.
+
 ## Kalibrasi lapangan
 
 1. Pilih area ukur yang diketahui luasnya.
