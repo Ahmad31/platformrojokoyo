@@ -1018,16 +1018,50 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
             for l in langkah_master
         }
         checklist_updated = False
+        hapus_tugas_lama = []
+        langkah_by_phase = {}
+        for langkah in langkah_master:
+            fase_master = str(langkah.get("fase", "")).strip().lower()
+            tanggal_master = p.tanggal_mulai + timedelta(days=int(langkah.get("hari", 0)))
+            langkah_by_phase[(fase_master, tanggal_master)] = langkah
+
+        fase_lama_ke_baru = {
+            "siram jlf 1:20": "evaluasi kebutuhan nutrisi (jlf)",
+            "semprot js + jhs + jwa": "pemantauan hama dan penyakit",
+        }
         for tugas in existing:
             fase_tugas = tugas.fase.strip().lower()
             teks_tugas = str(tugas.deskripsi or "")
-            if (
-                not tugas.selesai
-                and fase_tugas == "semai"
-                and "media sekam + kompos + jms encer" in teks_tugas.lower()
-            ):
+            if tugas.selesai:
+                continue
+
+            # Sinkronkan tugas lama yang diketahui berasal dari template keliru.
+            if fase_tugas == "semai" and "media sekam + kompos + jms encer" in teks_tugas.lower():
                 teks_baru = deskripsi_baru.get(("semai", tugas.tanggal))
                 if teks_baru:
+                    tugas.deskripsi = teks_baru
+                    session.add(tugas)
+                    checklist_updated = True
+                continue
+
+            fase_baru = fase_lama_ke_baru.get(fase_tugas)
+            if fase_baru:
+                langkah_baru = langkah_by_phase.get((fase_baru, tugas.tanggal))
+                if langkah_baru:
+                    tugas.fase = langkah_baru["fase"]
+                    tugas.deskripsi = langkah_baru["tugas"]
+                    session.add(tugas)
+                    checklist_updated = True
+                else:
+                    # Hapus pengulangan otomatis lama; penggunaan input berikutnya
+                    # harus dibuat sebagai catatan aplikasi berdasarkan kebutuhan nyata.
+                    hapus_tugas_lama.append(tugas)
+                continue
+
+            # Koreksi deskripsi aplikasi JMS/JLF tetap pada tanggal dan fase master.
+            if "jms 1:20" in teks_tugas.lower() or "jms encer" in teks_tugas.lower():
+                teks_baru = deskripsi_baru.get((fase_tugas, tugas.tanggal))
+                if teks_baru and teks_baru != teks_tugas:
                     tugas.deskripsi = teks_baru
                     session.add(tugas)
                     checklist_updated = True
@@ -1057,7 +1091,7 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
                     tugas.tanggal = desired[key]
                     session.add(tugas)
 
-        for tugas in to_delete:
+        for tugas in to_delete + hapus_tugas_lama:
             session.delete(tugas)
 
         next_order = max((x.urutan for x in existing), default=-1) + 1
@@ -1071,7 +1105,7 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
             ))
             next_order += 1
 
-        if checklist_updated or to_delete or desired or any(
+        if checklist_updated or to_delete or hapus_tugas_lama or desired or any(
             not x.selesai and (x.fase, x.deskripsi) in desired and x.tanggal != desired[(x.fase, x.deskripsi)]
             for x in existing
         ):
