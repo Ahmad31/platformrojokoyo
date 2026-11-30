@@ -139,7 +139,7 @@ class JadamPlannerTests(unittest.TestCase):
         self.calibration["cabai_rawit"]["aplikasi"]["JMS"] = JADAM_KALIBRASI_TANAMAN["cabai_rawit"]["aplikasi"]["JMS"]
         plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
         item = plan["input"][0]
-        self.assertEqual(item["tanggal_penggunaan_pertama"], "2026-12-01")
+        self.assertIsNone(item["tanggal_penggunaan_pertama"])
         self.assertIsNone(item["tanggal_mulai_produksi"])
         self.assertEqual(item["detail_fase"][0]["mode"], "berdasarkan_pengamatan")
         self.assertIn("soil foundation", item["detail_fase"][0]["fase"].lower())
