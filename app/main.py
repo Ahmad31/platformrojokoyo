@@ -341,7 +341,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
         daftar.append({
             "kode": jenis, "nama": nama, "kategori": item.get("kategori"),
             "jumlah_indikatif": jumlah, "satuan": item.get("satuan", "liter"),
-            "status_rencana": status_rencana, "tanggal_target_produksi": tanggal_target,
+            "status_rencana": status_rencana, "tanggal_target_produksi": (\n                (p.tanggal_mulai + timedelta(days=langkah_terkait[0]["hari_ke"] - int(item["lead_time_produksi_hari"]))).isoformat()\n                if langkah_terkait and item.get("lead_time_produksi_hari") is not None and not pestisida else None\n            ),
             "tahap_penggunaan": tahap, "catatan_master": item.get("catatan", ""),
             "instruksi": instruksi, "jadwal_penggunaan_master": langkah_terkait,
             "tanggal_penggunaan_pertama": langkah_terkait[0]["tanggal"] if langkah_terkait else None,
