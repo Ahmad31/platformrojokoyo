@@ -326,17 +326,17 @@ def konfigurasi_jadam(session: Session) -> tuple[dict, dict]:
     return profil, kalibrasi
 
 
-def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
+def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = None, kalibrasi_master: Optional[dict] = None) -> dict:
     """Hitung kebutuhan dari kalibrasi aplikasi; data yang belum tersedia ditandai, bukan ditebak."""
-    from .master_data import JADAM_KALIBRASI_TANAMAN, JADAM_MASTER
-
+    profil_master = profil_master or JADAM_MASTER
+    kalibrasi_master = kalibrasi_master or JADAM_KALIBRASI_TANAMAN
     ha = p.luas_m2 / 10_000
-    kalibrasi = JADAM_KALIBRASI_TANAMAN.get(p.nama_tanaman, {})
+    kalibrasi = kalibrasi_master.get(p.nama_tanaman, {})
     volume_ha = kalibrasi.get("volume_larutan_liter_per_ha")
     volume_per_aplikasi = round(float(volume_ha) * ha, 2) if volume_ha is not None else None
     daftar = []
 
-    for kode, profil in JADAM_MASTER.items():
+    for kode, profil in profil_master.items():
         event = kalibrasi.get("aplikasi", {}).get(kode)
         if not event:
             continue
@@ -442,7 +442,8 @@ def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     row = session.get(RencanaJadam, p.id)
     if row:
         return row.data
-    data = buat_rencana_jadam(p, crop)
+    profil, kalibrasi = konfigurasi_jadam(session)
+    data = buat_rencana_jadam(p, crop, profil, kalibrasi)
     session.add(RencanaJadam(proyek_id=p.id, data=data))
     session.commit()
     return data
