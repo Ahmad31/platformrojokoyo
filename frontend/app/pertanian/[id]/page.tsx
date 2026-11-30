@@ -27,7 +27,7 @@ export default function Detail() {
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    if (!/^\\d+$/.test(String(id)) || Number(id) <= 0) {
+    if (!/^\d+$/.test(String(id)) || Number(id) <= 0) {
       setErr(`ID proyek tidak valid: "${id}". Pastikan response POST /proyek mengembalikan id integer dan URL detail menggunakan ID tersebut.`);
       return;
     }
