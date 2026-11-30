@@ -199,7 +199,7 @@ CROPS = {
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma dan kumpulkan sebagai bahan JLF. Olah minimum (cangkul/rotary dangkal), jaga struktur tanah."),
             (5, "Semai", "Semai di tray menggunakan media pembibitan yang matang, bersih, gembur, dan memiliki drainase baik. Jaga kelembapan; lama semai sekitar 25 hari sesuai kondisi bibit."),
-            (20, "Bedengan & pupuk dasar", "Buat bedengan lebar 100 cm, tinggi 30 cm. Tebar kompos, siram JMS 1:20, pasang mulsa jerami."),
+            (20, "Bedengan & pupuk dasar", "Buat bedengan lebar 100 cm, tinggi 30 cm. Tebar kompos matang dan pasang mulsa jerami. JMS untuk persiapan tanah hanya digunakan setelah metode dan volume divalidasi secara lokal."),
             (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x60 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati, bersihkan gulma."),
             (37, "Siram JLF 1:20", "Siram/semprot JLF 1:20 pada tanah dan daun (interval 7-10 hari).", 7, 150),
@@ -215,7 +215,7 @@ CROPS = {
             "Cabut sisa tanaman, cacah, kembalikan ke lahan sebagai kompos atau mulsa.",
             "Tanam pupuk hijau/legum (kacang tanah, koro, turi) 40-60 hari untuk mengikat nitrogen.",
             "Hindari tanam famili Solanaceae (cabai/tomat/terong) di bedeng yang sama minimal 1 musim.",
-            "Siram JMS 1:20 dan tambah kompos 5 ton/ha sebelum musim berikutnya.",
+            "Tambah kompos matang sebelum musim berikutnya. JMS dapat dipertimbangkan setelah kalibrasi dan uji lokal; jangan menganggap rasio contoh sebagai dosis baku.",
         ],
     },
     "kangkung": {
@@ -247,7 +247,7 @@ CROPS = {
         ],
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), cangkul ringan, buat bedengan lebar 100 cm."),
-            (10, "Pupuk dasar", "Tebar kompos, siram JMS 1:20, ratakan."),
+            (10, "Pupuk dasar", "Tebar kompos matang dan ratakan. JMS dapat dipertimbangkan setelah kalibrasi serta uji lokal; jangan gunakan rasio contoh sebagai dosis baku."),
             (14, "Tebar benih", "Tebar/larik benih rapat, tutup tanah tipis, siram rutin."),
             (21, "Siram JLF 1:20", "Siram JLF 1:20, jaga kelembapan, kendalikan ulat dengan JHS bila perlu.", 7, 35),
             (42, "Panen", "Cabut atau potong saat tinggi 25-30 cm, sebelum berbunga."),
@@ -258,7 +258,7 @@ CROPS = {
         "pasca_panen": [
             "Sisa akar dibenamkan atau dikomposkan; bedengan tidak perlu diolah dalam.",
             "Rotasi ke tanaman buah (cabai/tomat) agar nutrisi dan hama bergantian.",
-            "Tambah kompos 3 ton/ha dan siram JMS sebelum tanam berikutnya.",
+            "Tambah kompos matang sebelum tanam berikutnya. JMS dapat dipertimbangkan setelah kalibrasi dan uji lokal.",
         ],
     },
     "tomat": {
@@ -295,7 +295,7 @@ CROPS = {
         "langkah": [
             (0, "Persiapan lahan", "Bersihkan gulma (bahan JLF), olah minimum, pastikan drainase baik."),
             (5, "Semai", "Semai di tray menggunakan media pembibitan yang matang, bersih, gembur, dan memiliki drainase baik. Jaga kelembapan; lama semai sekitar 21-25 hari sesuai kondisi bibit."),
-            (20, "Bedengan & pupuk dasar", "Bedengan lebar 100 cm; tebar kompos + kapur/cangkang; siram JMS 1:20; pasang mulsa."),
+            (20, "Bedengan & pupuk dasar", "Bedengan lebar 100 cm; tebar kompos matang + kapur/cangkang sesuai kebutuhan tanah; pasang mulsa. JMS untuk persiapan tanah hanya digunakan setelah metode dan volume divalidasi secara lokal."),
             (30, "Pindah tanam", "Pindahkan bibit sehat 4-5 daun dengan jarak 50x70 cm. Siapkan tanah dengan kompos matang; perlakuan akar menggunakan leaf mold water atau JMS encer bersifat opsional setelah uji lokal, bukan syarat pindah tanam."),
             (37, "Pemeliharaan awal", "Sulam bibit mati dan bersihkan gulma."),
             (37, "Siram JLF 1:20", "Siram/semprot JLF 1:20 pada tanah dan daun (interval 7-10 hari).", 7, 140),
