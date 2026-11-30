@@ -28,10 +28,16 @@ export default function Admin() {
   const [isNew, setIsNew] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
+  const [jadamMasterText, setJadamMasterText] = useState("{}");
+  const [jadamKalibrasiText, setJadamKalibrasiText] = useState("{}");
 
   const muat = () =>
-    Promise.all([api("/admin/parameter"), api("/admin/tanaman")])
-      .then(([p, t]) => { setParams(p); setList(t); })
+    Promise.all([api("/admin/parameter"), api("/admin/tanaman"), api<any>("/admin/jadam/master")])
+      .then(([p, t, j]) => {
+        setParams(p); setList(t);
+        setJadamMasterText(JSON.stringify(j.input, null, 2));
+        setJadamKalibrasiText(JSON.stringify(j.kalibrasi_tanaman, null, 2));
+      })
       .catch((e) => setErr(e.message));
   useEffect(() => { muat(); }, []);
 
@@ -49,6 +55,21 @@ export default function Admin() {
       await api("/admin/parameter", { method: "PUT", body: JSON.stringify(Object.fromEntries(params.map((p) => [p.kunci, Number(p.nilai)]))) });
       setMsg("Parameter tersimpan");
     } catch (e: any) { setErr(e.message); }
+  }
+
+  async function simpanMasterJadam() {
+    setErr(""); setMsg("");
+    try {
+      const master = JSON.parse(jadamMasterText);
+      const kalibrasi = JSON.parse(jadamKalibrasiText);
+      for (const [kode, data] of Object.entries(master)) {
+        await api(`/admin/jadam/master/input/${kode}`, { method: "PUT", body: JSON.stringify(data) });
+      }
+      for (const [kunci, data] of Object.entries(kalibrasi)) {
+        await api(`/admin/jadam/master/tanaman/${kunci}`, { method: "PUT", body: JSON.stringify(data) });
+      }
+      setMsg("Data Master JADAM dan kalibrasi tanaman berhasil disimpan. Perbarui rencana proyek yang sudah ada agar memakai konfigurasi terbaru.");
+    } catch (e: any) { setErr(e instanceof SyntaxError ? "Format JSON Data Master JADAM tidak valid" : e.message); }
   }
 
   async function simpan(e: React.FormEvent) {
@@ -86,6 +107,16 @@ export default function Admin() {
           </div>
         ))}
         <button onClick={simpanParams}>Simpan parameter</button>
+      </div>
+
+      <div className="card">
+        <h3>Data Master JADAM</h3>
+        <p className="muted">Edit profil resep, status validasi, indikator kesiapan, proses, umur simpan, penyimpanan, rasio konsentrat-air, dan APD. Nilai yang belum tervalidasi sebaiknya tetap null. Jangan isi angka perkiraan sebagai fakta.</p>
+        <label>Profil setiap input JADAM (JSON)</label>
+        <textarea rows={18} value={jadamMasterText} onChange={(e) => setJadamMasterText(e.target.value)} style={{ width: "100%", fontFamily: "monospace", fontSize: 12 }} />
+        <label>Kalibrasi aplikasi setiap tanaman (JSON)</label>
+        <textarea rows={18} value={jadamKalibrasiText} onChange={(e) => setJadamKalibrasiText(e.target.value)} style={{ width: "100%", fontFamily: "monospace", fontSize: 12 }} />
+        <button onClick={simpanMasterJadam}>Simpan Data Master JADAM</button>
       </div>
 
       <div className="card">
