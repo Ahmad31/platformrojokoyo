@@ -80,6 +80,44 @@ JADAM_MASTER = {
 }
 
 
+# Kalibrasi aplikasi per tanaman. Isi setelah uji alat dan metode aplikasi di lapangan.
+# None berarti belum dapat dihitung; sistem tidak mengasumsikan volume semprot/ha.
+JADAM_KALIBRASI_TANAMAN = {
+    "cabai_rawit": {
+        "volume_larutan_liter_per_ha": None,
+        "metode_kalibrasi": "Ukur volume air yang benar-benar dibutuhkan untuk membasahi area uji dengan alat dan pola aplikasi yang akan dipakai.",
+        "aplikasi": {
+            "JMS": {"hari_pertama": 20, "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+            "JLF": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 150, "mode": "terjadwal"},
+            "JS": {"hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
+            "JHS": {"hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "berdasarkan_pengamatan"},
+            "JWA": {"hari_pertama": 60, "ulang_hari": 0, "hari_terakhir": 150, "mode": "pendamping_aplikasi"},
+        },
+    },
+    "kangkung": {
+        "volume_larutan_liter_per_ha": None,
+        "metode_kalibrasi": "Ukur volume air aktual untuk luas bedeng yang diuji; jangan menyalin angka tanaman lain.",
+        "aplikasi": {
+            "JMS": {"hari_pertama": 10, "ulang_hari": 0, "hari_terakhir": 10, "mode": "terjadwal"},
+            "JLF": {"hari_pertama": 21, "ulang_hari": 7, "hari_terakhir": 35, "mode": "terjadwal"},
+            "JHS": {"hari_pertama": 21, "ulang_hari": 0, "hari_terakhir": 35, "mode": "berdasarkan_pengamatan"},
+            "JWA": {"hari_pertama": 21, "ulang_hari": 0, "hari_terakhir": 35, "mode": "pendamping_aplikasi"},
+        },
+    },
+    "tomat": {
+        "volume_larutan_liter_per_ha": None,
+        "metode_kalibrasi": "Kalibrasi volume semprot pada fase vegetatif dan generatif; tajuk berubah sehingga catat kondisi saat pengukuran.",
+        "aplikasi": {
+            "JMS": {"hari_pertama": 20, "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+            "JLF": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 140, "mode": "terjadwal"},
+            "JS": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "berdasarkan_pengamatan"},
+            "JHS": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "berdasarkan_pengamatan"},
+            "JWA": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "pendamping_aplikasi"},
+        },
+    },
+}
+
+
 CROPS = {
     "cabai_rawit": {
         "nama": "Cabai rawit",
