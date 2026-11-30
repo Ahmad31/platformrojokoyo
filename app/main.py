@@ -333,7 +333,6 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
     ha = p.luas_m2 / 10_000
     kalibrasi = kalibrasi_master.get(p.nama_tanaman, {})
     volume_ha = kalibrasi.get("volume_larutan_liter_per_ha")
-    volume_per_aplikasi = round(float(volume_ha) * ha, 2) if volume_ha is not None else None
     daftar = []
 
     for kode, profil in profil_master.items():
@@ -362,10 +361,11 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             float(bagian_konsentrat) / (float(bagian_konsentrat) + float(bagian_air))
             if rasio_valid and float(bagian_konsentrat) + float(bagian_air) > 0 else None
         )
+        volume_ha_event = event.get("volume_larutan_liter_per_ha", volume_ha)
+        volume_per_aplikasi = round(float(volume_ha_event) * ha, 2) if volume_ha_event is not None else None
         konsentrat_per_aplikasi = (
             round(volume_per_aplikasi * fraksi_konsentrat, 2)
-            if volume_per_aplikasi is not None and fraksi_konsentrat is not None and not kondisional and not pendamping
-            else None
+            if volume_per_aplikasi is not None and fraksi_konsentrat is not None else None
         )
         total_konsentrat = (
             round(konsentrat_per_aplikasi * jumlah_aplikasi, 2)
@@ -403,7 +403,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "hari_penggunaan_terakhir": last_day,
             "tanggal_mulai_produksi": tanggal_produksi.isoformat() if tanggal_produksi else None,
             "lead_time_proses_hari": lead_time,
-            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,
+            "volume_larutan_per_aplikasi_liter": volume_per_aplikasi,\n            "volume_larutan_liter_per_ha": volume_ha_event,\n            "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
             "rasio_konsentrat_air": rasio,
             "konsentrat_per_aplikasi_liter": konsentrat_per_aplikasi,
             "total_konsentrat_terjadwal_liter": total_konsentrat,
@@ -579,6 +579,9 @@ def admin_ubah_kalibrasi_jadam(kunci: str, data: dict, _: User = Depends(admin_a
             raise HTTPException(400, f"Jadwal {kode}: hari terakhir sebelum hari pertama")
         if event.get("mode") not in ("terjadwal", "berdasarkan_pengamatan", "pendamping_aplikasi"):
             raise HTTPException(400, f"Mode jadwal {kode} tidak valid")
+        event_volume = event.get("volume_larutan_liter_per_ha")
+        if event_volume is not None and (not isinstance(event_volume, (int, float)) or event_volume <= 0):
+            raise HTTPException(400, f"Volume kalibrasi event {kode} harus > 0 atau null")
     current = konfigurasi_jadam(session)[1].get(kunci, {})
     merged = {**current, **data}
     merged["aplikasi"] = {**current.get("aplikasi", {}), **aplikasi}
