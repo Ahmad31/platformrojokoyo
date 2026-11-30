@@ -27,6 +27,10 @@ export default function Detail() {
   const [err, setErr] = useState("");
 
   useEffect(() => {
+    if (!/^\\d+$/.test(String(id)) || Number(id) <= 0) {
+      setErr(`ID proyek tidak valid: "${id}". Pastikan response POST /proyek mengembalikan id integer dan URL detail menggunakan ID tersebut.`);
+      return;
+    }
     Promise.all([api(`/proyek/${id}/analisis`), api(`/proyek/${id}/jadam/rencana`)]).then(([analisis, rencana]) => { setD(analisis); setRencanaJadam(rencana); }).catch((e) => setErr(e.message));
   }, [id]);
 
