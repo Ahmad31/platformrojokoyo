@@ -148,6 +148,14 @@ export default function Pertanian() {
             <td>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung / kondisional" : `${x.total_konsentrat_terjadwal_liter} L`}</td>
           </tr>)}
         </tbody></table></div>
+        {rekomendasi.jadwal_persiapan_jadam && <div>
+          <h4>Persiapan lahan JADAM — JMS</h4>
+          {rekomendasi.jadwal_persiapan_jadam.jumlah_aplikasi_referensi_min != null
+            ? <p>Referensi jumlah aplikasi soil foundation sebelum pindah tanam: {rekomendasi.jadwal_persiapan_jadam.jumlah_aplikasi_referensi_min}–{rekomendasi.jadwal_persiapan_jadam.jumlah_aplikasi_referensi_max} kali.</p>
+            : <p>Jadwal soil foundation perlu aturan khusus untuk metode tanam langsung.</p>}
+          <p className="muted">{rekomendasi.jadwal_persiapan_jadam.catatan}</p>
+          <p className="muted">Tanggal aplikasi belum dibuat otomatis karena interval kalender per tanaman belum dikonfigurasi dan divalidasi.</p>
+        </div>}
         <h4>Proyeksi stok gudang pusat</h4>
         <p className="muted">Perbandingan awal ini belum mengalokasikan stok antarproyek.</p>
         <table><tbody>{(rekomendasi.pasokan_gudang_pusat || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.kekurangan_terhitung_liter == null ? "Menunggu kalibrasi" : x.kekurangan_terhitung_liter + " L kekurangan"}</td><td>{x.status}</td></tr>)}</tbody></table>
