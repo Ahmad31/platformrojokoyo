@@ -344,6 +344,12 @@ def buat_rencana_jadam(p: Proyek, crop: dict) -> dict:
             "status_rencana": status_rencana, "tanggal_target_produksi": tanggal_target,
             "tahap_penggunaan": tahap, "catatan_master": item.get("catatan", ""),
             "instruksi": instruksi, "jadwal_penggunaan_master": langkah_terkait,
+            "tanggal_penggunaan_pertama": langkah_terkait[0]["tanggal"] if langkah_terkait else None,
+            "lead_time_produksi_hari": item.get("lead_time_produksi_hari"),
+            "tanggal_mulai_produksi": (
+                (p.tanggal_mulai + timedelta(days=langkah_terkait[0]["hari_ke"] - int(item["lead_time_produksi_hari"]))).isoformat()
+                if langkah_terkait and item.get("lead_time_produksi_hari") is not None else None
+            ),
         })
     return {
         "proyek": {"nama": nama_proyek, "luas_m2": p.luas_m2, "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
