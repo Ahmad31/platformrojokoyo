@@ -146,7 +146,10 @@ JADAM_KALIBRASI_TANAMAN = {
         "volume_larutan_liter_per_ha": None,
         "metode_kalibrasi": "Kalibrasi volume semprot pada fase vegetatif dan generatif; tajuk berubah sehingga catat kondisi saat pengukuran.",
         "aplikasi": {
-            "JMS": {"hari_pertama": 20, "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+            "JMS": {"fases": [
+                {"fase": "Persiapan tanah sebelum pindah tanam", "hari_pertama": 20, "ulang_hari": 0, "hari_terakhir": 20, "mode": "terjadwal"},
+                {"fase": "Perlakuan akar bibit (opsional)", "hari_pertama": 30, "ulang_hari": 0, "hari_terakhir": 30, "mode": "berdasarkan_pengamatan"},
+            ]},
             "JLF": {"hari_pertama": 37, "ulang_hari": 7, "hari_terakhir": 140, "mode": "terjadwal"},
             "JS": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "berdasarkan_pengamatan"},
             "JHS": {"hari_pertama": 55, "ulang_hari": 0, "hari_terakhir": 95, "mode": "berdasarkan_pengamatan"},
