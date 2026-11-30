@@ -311,7 +311,7 @@ CROPS = {
             "Cabut sisa tanaman; kompos hanya bagian yang sehat.",
             "Jangan tanam Solanaceae (tomat/cabai/terong/kentang) di bedeng yang sama 2-3 musim.",
             "Tanam legum atau jagung 40-60 hari sebagai pupuk hijau/rotasi.",
-            "Siram JMS 1:20 dan tambah kompos 5 ton/ha sebelum musim berikutnya.",
+            "Tambah kompos matang sebelum musim berikutnya. JMS dapat dipertimbangkan setelah kalibrasi dan uji lokal." ,
         ],
     },
 }
