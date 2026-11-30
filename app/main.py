@@ -768,6 +768,40 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
                 session.commit()
             except IntegrityError:  # request lain sudah membuatnya
                 session.rollback()
+
+    # Backfill tugas JADAM untuk proyek lama yang checklist-nya sudah pernah dibuat.
+    tanaman = session.get(Tanaman, p.nama_tanaman)
+    if tanaman:
+        rencana = pastikan_rencana_jadam(session, p, crop_dict(tanaman))
+        existing = session.exec(q).all()
+        existing_keys = {(x.fase, x.deskripsi) for x in existing}
+        next_order = max((x.urutan for x in existing), default=-1) + 1
+        tambahan = []
+        for input_jadam in rencana.get("input", []):
+            tanggal_prod = input_jadam.get("tanggal_mulai_produksi")
+            tanggal_pakai = input_jadam.get("tanggal_penggunaan_pertama")
+            if tanggal_prod:
+                specs = [
+                    (date.fromisoformat(tanggal_prod), "Produksi input JADAM",
+                     f"Mulai produksi {input_jadam['kode']} sesuai resep dan volume rencana"),
+                    (date.fromisoformat(tanggal_pakai), "Pemeriksaan input JADAM",
+                     f"Periksa kesiapan dan mutu batch {input_jadam['kode']} sebelum digunakan"),
+                ] if tanggal_pakai else [
+                    (date.fromisoformat(tanggal_prod), "Produksi input JADAM",
+                     f"Mulai produksi {input_jadam['kode']} sesuai resep dan volume rencana")
+                ]
+                for tanggal_tugas, fase, deskripsi in specs:
+                    if (fase, deskripsi) not in existing_keys:
+                        tambahan.append(Tugas(
+                            proyek_id=p.id, urutan=next_order,
+                            tanggal=tanggal_tugas, fase=fase, deskripsi=deskripsi
+                        ))
+                        existing_keys.add((fase, deskripsi))
+                        next_order += 1
+        if tambahan:
+            session.add_all(tambahan)
+            session.commit()
+
     return session.exec(q.order_by(Tugas.tanggal, Tugas.urutan)).all()
 
 
