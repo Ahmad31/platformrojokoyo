@@ -488,6 +488,24 @@ def rencana_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sessi
     return pastikan_rencana_jadam(session, p, crop_dict(tanaman))
 
 
+@app.post("/proyek/{proyek_id}/jadam/rencana/refresh")
+def perbarui_rencana_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    p = proyek_milik(session, user, proyek_id)
+    tanaman = session.get(Tanaman, p.nama_tanaman)
+    if not tanaman:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    profil, kalibrasi = konfigurasi_jadam(session)
+    data = buat_rencana_jadam(p, crop_dict(tanaman), profil, kalibrasi)
+    row = session.get(RencanaJadam, p.id)
+    if row:
+        row.data = data
+    else:
+        row = RencanaJadam(proyek_id=p.id, data=data)
+    session.add(row)
+    session.commit()
+    return data
+
+
 @app.get("/proyek/{proyek_id}/analisis")
 def analisis_proyek(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     p = proyek_milik(session, user, proyek_id)
@@ -498,6 +516,69 @@ def analisis_proyek(proyek_id: int, user: User = Depends(user_aktif), session: S
 
 
 # ---------- Admin ----------
+@app.get("/admin/jadam/master")
+def admin_lihat_master_jadam(_: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    return {
+        "input": {k: v for k, v in konfigurasi_jadam(session)[0].items()},
+        "kalibrasi_tanaman": {k: v for k, v in konfigurasi_jadam(session)[1].items()},
+    }
+
+
+@app.put("/admin/jadam/master/input/{kode}")
+def admin_ubah_master_input_jadam(kode: str, data: dict, _: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    profil, _kalibrasi = konfigurasi_jadam(session)
+    if kode not in profil:
+        raise HTTPException(404, "Kode input JADAM tidak dikenal")
+    for field in ("waktu_proses_hari_min", "waktu_proses_hari_max", "umur_simpan_hari"):
+        value = data.get(field)
+        if value is not None and (not isinstance(value, int) or value < 0):
+            raise HTTPException(400, f"{field} harus bilangan bulat >= 0 atau null")
+    if data.get("waktu_proses_hari_min") is not None and data.get("waktu_proses_hari_max") is not None and data["waktu_proses_hari_max"] < data["waktu_proses_hari_min"]:
+        raise HTTPException(400, "Waktu proses maksimum tidak boleh lebih kecil dari minimum")
+    ratio = data.get("rasio_konsentrat_air", {})
+    for field in ("bagian_konsentrat", "bagian_air"):
+        value = ratio.get(field)
+        if value is not None and (not isinstance(value, (int, float)) or value <= 0):
+            raise HTTPException(400, f"Rasio {field} harus > 0 atau null")
+    row = session.get(JadamMasterConfig, f"input:{kode}")
+    if not row:
+        row = JadamMasterConfig(kunci=f"input:{kode}", data=data)
+    else:
+        row.data = data
+    session.add(row)
+    session.commit()
+    return {"ok": True, "kode": kode, "data": data}
+
+
+@app.put("/admin/jadam/master/tanaman/{kunci}")
+def admin_ubah_kalibrasi_jadam(kunci: str, data: dict, _: User = Depends(admin_aktif), session: Session = Depends(get_session)):
+    if not session.get(Tanaman, kunci):
+        raise HTTPException(404, "Tanaman tidak ditemukan")
+    volume = data.get("volume_larutan_liter_per_ha")
+    if volume is not None and (not isinstance(volume, (int, float)) or volume <= 0):
+        raise HTTPException(400, "Volume larutan per hektare harus > 0 atau null")
+    aplikasi = data.get("aplikasi", {})
+    kode_valid = set(JADAM_MASTER)
+    for kode, event in aplikasi.items():
+        if kode not in kode_valid:
+            raise HTTPException(400, f"Kode input tidak dikenal: {kode}")
+        first, interval, last = event.get("hari_pertama", 0), event.get("ulang_hari", 0), event.get("hari_terakhir", 0)
+        if any(not isinstance(x, int) or x < 0 for x in (first, interval, last)):
+            raise HTTPException(400, f"Jadwal {kode}: hari harus bilangan bulat >= 0")
+        if last < first:
+            raise HTTPException(400, f"Jadwal {kode}: hari terakhir sebelum hari pertama")
+        if event.get("mode") not in ("terjadwal", "berdasarkan_pengamatan", "pendamping_aplikasi"):
+            raise HTTPException(400, f"Mode jadwal {kode} tidak valid")
+    row = session.get(JadamMasterConfig, f"tanaman:{kunci}")
+    if not row:
+        row = JadamMasterConfig(kunci=f"tanaman:{kunci}", data=data)
+    else:
+        row.data = data
+    session.add(row)
+    session.commit()
+    return {"ok": True, "tanaman": kunci, "data": data}
+
+
 @app.get("/admin/parameter")
 def admin_parameter(_: User = Depends(admin_aktif), session: Session = Depends(get_session)):
     return session.exec(select(Parameter)).all()
