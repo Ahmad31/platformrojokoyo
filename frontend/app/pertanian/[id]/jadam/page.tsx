@@ -16,7 +16,7 @@ export default function ManajemenJadam() {
   const [busy, setBusy] = useState(false);
   const [kal, setKal] = useState({ liter_per_1000m2: "100", jumlah_aplikasi: "1" });
   const [hasilKal, setHasilKal] = useState<any>(null);
-  const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", kondisi_simpan: "", catatan: "" });
+  const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
   const [a, setA] = useState({ batch_id: "", jenis: "JMS", tanggal: hariIni(), volume_liter: "5", pengenceran: "", sasaran: "", dasar_aplikasi: "", cuaca: "", hasil_pengamatan: "", catatan: "" });
 
   const muat = useCallback(async () => {
@@ -112,7 +112,7 @@ export default function ManajemenJadam() {
           <input type="date" required value={b.tanggal_produksi} onChange={(e) => setB({ ...b, tanggal_produksi: e.target.value })} />
           <label>Perkiraan siap (opsional, bukan otomatis dinyatakan layak)</label>
           <input type="date" value={b.perkiraan_siap} onChange={(e) => setB({ ...b, perkiraan_siap: e.target.value })} />
-          <label>Kondisi penyimpanan</label>
+          <label>Batas pakai hasil penilaian Anda (opsional)</label>\n          <input type="date" value={b.batas_pakai} onChange={(e) => setB({ ...b, batas_pakai: e.target.value })} />\n          <label>Kondisi penyimpanan</label>
           <input value={b.kondisi_simpan} onChange={(e) => setB({ ...b, kondisi_simpan: e.target.value })} placeholder="Contoh: wadah tertutup, teduh" />
           <label>Catatan bahan / proses</label>
           <textarea value={b.catatan} onChange={(e) => setB({ ...b, catatan: e.target.value })} />
