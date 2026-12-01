@@ -108,6 +108,16 @@ class JadamPlannerTests(unittest.TestCase):
         self.assertIsNone(result["jumlah_batch_disarankan"])
         self.assertIsNone(result["tanggal_target_siap"])
 
+    def test_overdue_production_need_gets_a_future_ready_date(self):
+        result = hitung_kebutuhan_produksi_jadam(
+            kebutuhan_terukur=8, stok_siap=0, pasokan_mendatang=0,
+            target_stok=0, safety_stock=0, batch_size=4,
+            lead_time_hari=3, buffer_hari=2,
+            tanggal_kebutuhan=date(2026, 12, 1), hari_ini=date(2026, 12, 5),
+        )
+        self.assertEqual(result["tanggal_mulai_produksi"], "2026-12-05")
+        self.assertEqual(result["tanggal_target_siap"], "2026-12-10")
+
     def test_production_rule_does_not_guess_batch_size_or_lead_time(self):
         result = hitung_kebutuhan_produksi_jadam(
             kebutuhan_terukur=12, stok_siap=0, pasokan_mendatang=0,
