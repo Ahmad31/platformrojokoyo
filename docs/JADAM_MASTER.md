@@ -222,3 +222,61 @@ Jalankan dari root repository:
 ```bash
 python -m unittest discover -s tests
 ```
+
+
+## JADAM Production Rule Engine
+
+### Tujuan dan alur
+
+Engine memisahkan empat hal: prediksi kebutuhan, kebijakan stok, rekomendasi produksi, dan konfirmasi petani. Rekomendasi tidak otomatis menjalankan proses biologis/kimia atau menyatakan input harus diaplikasikan.
+
+1. Sistem mengumpulkan kebutuhan dari semua proyek.
+2. Hanya fase `terjadwal` yang memiliki volume/rasio terhitung masuk forecast kuantitatif.
+3. Kebutuhan berbasis pengamatan (JS/JHS dan fase kondisional lain) tidak dipaksakan menjadi jadwal semprot. Petani dapat menetapkan target stok/cadangan agar bahan siap saat diagnosis menunjukkan perlu.
+4. Stok siap, pasokan batch mendatang, target stok, dan safety stock dibandingkan per jenis input/resep.
+5. Sistem menghitung kekurangan, pembulatan batch, tanggal mulai, dan target siap jika ukuran batch serta lead time tersedia.
+6. Petani mengonfirmasi rencana produksi. Order yang dikonfirmasi dapat dimulai sebagai batch aktual yang berstatus belum diperiksa.
+7. Batch hanya menjadi stok siap setelah pemeriksaan mutu dan tanggal siap aktual dicatat.
+
+### Kebijakan produksi
+
+Tabel `JadamProductionPolicy` menyimpan:
+- `target_stock_liter`: target stok minimum untuk kesiapan operasional.
+- `safety_stock_liter`: cadangan yang ditambahkan pada kebutuhan/target.
+- `batch_size_liter`: ukuran batch yang ditetapkan pengguna dari kapasitas wadah dan SOP aktual.
+- `lead_time_hari`: waktu proses yang ditetapkan/ditinjau pengguna; bila kosong, engine hanya memakai lead time master jika tersedia.
+- `buffer_hari`: buffer waktu operasional.
+- Untuk JS/JWA: konfirmasi produksi diblokir kecuali operator terlatih, SOP kimia terverifikasi, dan SDS tersedia.
+
+JLF dan JHS wajib dibedakan berdasarkan `resep_key`. Varian JLF dari bahan baku berbeda dan JHS dari herbal berbeda tidak boleh digabung sebagai stok homogen.
+
+### Formula
+
+```text
+target = max(target_stok, kebutuhan_terukur) + safety_stock
+tersedia_proyeksi = stok_siap + pasokan_batch_mendatang
+kekurangan = max(0, target - tersedia_proyeksi)
+jumlah_batch = ceil(kekurangan / ukuran_batch)
+volume_produksi = jumlah_batch * ukuran_batch
+tanggal_mulai = max(hari_ini, tanggal_kebutuhan - lead_time - buffer)
+```
+
+Jika ukuran batch atau lead time belum diketahui, sistem menampilkan kekurangan tetapi tidak menebak jumlah batch/tanggal mulai. Untuk kebutuhan kondisional tanpa target stok yang dikonfigurasi, engine tidak membuat forecast kuantitatif.
+
+### Endpoint
+
+- `GET /inventori/jadam/kebijakan`: daftar kebijakan produksi.
+- `POST /inventori/jadam/kebijakan`: simpan/perbarui kebijakan per jenis dan resep.
+- `GET /inventori/jadam/rencana-produksi`: rekomendasi produksi.
+- `POST /inventori/jadam/rencana-produksi/konfirmasi`: petani mengonfirmasi rekomendasi menjadi order.
+- `GET /inventori/jadam/rencana-produksi/daftar`: daftar order.
+- `POST /inventori/jadam/rencana-produksi/{id}/mulai`: mulai order dan membuat batch aktual status belum diperiksa.
+
+### Batas dan keselamatan
+
+- Forecast kuantitatif saat ini menjumlahkan kebutuhan per jenis input dari proyek. Untuk JLF/JHS, resep dipisahkan pada stok dan kebijakan, tetapi pemetaan kebutuhan tanaman ke resep JLF/JHS belum otomatis; beberapa kebijakan resep untuk satu jenis akan diberi status perlu pemetaan resep.
+- Pasokan batch masa depan dihitung untuk varian resep yang sama, tetapi kapasitas produksi, ketersediaan bahan baku, tenaga kerja, dan konflik jadwal operator belum dimodelkan.
+- Tanggal produksi merupakan target perencanaan, bukan jaminan batch siap. Batch harus melewati pemeriksaan aktual.
+- JS memakai NaOH dan JWA memakai KOH. Sistem mensyaratkan operator terlatih, SOP dan SDS sebelum konfirmasi order; ini bukan pengganti penilaian keselamatan kerja atau SOP lokal. Sistem tidak memberikan petunjuk pencampuran kimia.
+- Untuk JLF, resep dan lama proses bergantung bahan baku. Jangan menetapkan lead time generik tanpa pencatatan dan validasi batch lokal.
+- Umur simpan tidak diasumsikan. Batch yang melewati batas pakai tidak masuk stok siap.
