@@ -793,6 +793,39 @@ def hitung_program_dasar_jadam(luas_m2: float, frekuensi: Optional[dict] = None)
         "rumus": "Kebutuhan per aplikasi = takaran referensi × (luas proyek / 3.300 m²); total siklus = kebutuhan per aplikasi × jumlah aplikasi yang dipilih."
     }
 
+def hitung_estimasi_referensi_jadam(luas_m2: float, frekuensi_daun: Optional[dict] = None) -> dict:
+    """Estimasi referensi foliar; volume semprot adalah asumsi cakupan buku dan dapat dikalibrasi."""
+    frekuensi_daun = frekuensi_daun or {}
+    volume_larutan = float(luas_m2) * 500 / 3300
+    acuan = {
+        "JMS": {"min": 10, "max": 20, "status": "opsional", "catatan": "Semprotan daun; terpisah dari JMS program tanah."},
+        "JS": {"min": 0.5, "max": 2, "status": "berdasarkan_pengamatan", "catatan": "Pilih hanya setelah identifikasi sasaran dan uji skala kecil."},
+        "JHS": {"min": 3, "max": 20, "status": "berdasarkan_pengamatan", "catatan": "Pilih varian herbal dan sasaran sebelum aplikasi."},
+        "JWA": {"min": 3, "max": 15, "status": "pendamping_aplikasi", "catatan": "Hanya bila diperlukan dan kompatibel; untuk campuran JMS foliar, acuan khusus 3 L/500 L."},
+    }
+    hasil = []
+    for kode, item in acuan.items():
+        jumlah = max(0, int(frekuensi_daun.get(kode, 0) or 0))
+        per_aplikasi_min = round(volume_larutan * item["min"] / 500, 3)
+        per_aplikasi_max = round(volume_larutan * item["max"] / 500, 3)
+        hasil.append({
+            "kode": kode, "per_aplikasi_min_liter": per_aplikasi_min,
+            "per_aplikasi_max_liter": per_aplikasi_max,
+            "jumlah_aplikasi": jumlah,
+            "total_siklus_min_liter": round(per_aplikasi_min * jumlah, 3) if jumlah else None,
+            "total_siklus_max_liter": round(per_aplikasi_max * jumlah, 3) if jumlah else None,
+            "status": item["status"], "catatan": item["catatan"],
+        })
+    jwa_jms = round(volume_larutan * 3 / 500, 3)
+    return {
+        "luas_proyek_m2": luas_m2, "volume_larutan_asumsi_liter": round(volume_larutan, 3),
+        "cakupan_acuan_m2_per_500_liter": 3300, "frekuensi": frekuensi_daun,
+        "input": hasil, "jwa_khusus_jms_foliar_liter": jwa_jms,
+        "sumber": "JADAM Organic Farming, Youngsang Cho (2016), hlm. 300-301; cakupan semprot sekitar 0,33 ha pada hlm. 247-249.",
+        "catatan": "Cakupan 500 L/3.300 m² hanya asumsi awal. Sesuaikan volume larutan dengan tajuk, jarak tanam, alat, dan kalibrasi lapangan. Rentang konsentrasi bukan dosis wajib."
+    }
+
+
 def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = None, kalibrasi_master: Optional[dict] = None) -> dict:
     """Prediksi kebutuhan JADAM dari kalibrasi per input/fase; nilai yang belum tervalidasi tidak ditebak."""
     profil_master = profil_master or JADAM_MASTER
@@ -1036,6 +1069,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
     return {
         "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
         "program_dasar_jadam": program_dasar,
+        "estimasi_referensi_jadam": hitung_estimasi_referensi_jadam(p.luas_m2),
         "kalibrasi": {
             "volume_larutan_liter_per_ha": volume_ha_global,
             "status": "terkalibrasi" if volume_ha_global is not None else "terkalibrasi_per_fase" if any(
@@ -1060,8 +1094,8 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
 def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     row = session.get(RencanaJadam, p.id)
     if row and "kalibrasi" in row.data and "peringatan" in row.data:
-        if "program_dasar_jadam" not in row.data:
-            row.data = {**row.data, "program_dasar_jadam": hitung_program_dasar_jadam(p.luas_m2)}
+        if "program_dasar_jadam" not in row.data or "estimasi_referensi_jadam" not in row.data:
+            row.data = {**row.data, "program_dasar_jadam": row.data.get("program_dasar_jadam") or hitung_program_dasar_jadam(p.luas_m2), "estimasi_referensi_jadam": hitung_estimasi_referensi_jadam(p.luas_m2, row.data.get("estimasi_referensi_jadam", {}).get("frekuensi"))}
             session.add(row)
             session.commit()
         return row.data
@@ -1644,6 +1678,10 @@ def proyeksi_inventori_jadam(user: User = Depends(user_aktif), session: Session 
 class FrekuensiProgramJadamIn(SQLModel):
     soil_foundation: int = Field(default=3, ge=3, le=4)
     basic_additional: int = Field(ge=1, le=100)
+    semprot_jms: int = Field(default=0, ge=0, le=100)
+    semprot_js: int = Field(default=0, ge=0, le=100)
+    semprot_jhs: int = Field(default=0, ge=0, le=100)
+    semprot_jwa: int = Field(default=0, ge=0, le=100)
 
 
 @app.get("/proyek/{proyek_id}/jadam/rencana")
@@ -1674,7 +1712,11 @@ def ubah_frekuensi_program_dasar_jadam(
     }
     row.data = {
         **row.data,
-        "program_dasar_jadam": hitung_program_dasar_jadam(p.luas_m2, frekuensi)
+        "program_dasar_jadam": hitung_program_dasar_jadam(p.luas_m2, frekuensi),
+        "estimasi_referensi_jadam": hitung_estimasi_referensi_jadam(p.luas_m2, {
+            "JMS": data.semprot_jms, "JS": data.semprot_js,
+            "JHS": data.semprot_jhs, "JWA": data.semprot_jwa,
+        })
     }
     session.add(row)
     session.commit()
