@@ -496,6 +496,24 @@ def migrasi_schema():
             if "jadwal_dikonfirmasi" not in kolom:
                 conn.exec_driver_sql("ALTER TABLE proyek ADD COLUMN jadwal_dikonfirmasi BOOLEAN NOT NULL DEFAULT 0")
 
+            # Upgrade tabel gudang pusat yang mungkin sudah dibuat oleh versi awal.
+            tabel_batch = conn.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='jadambatchpusat'"
+            ).fetchone()
+            if tabel_batch:
+                kolom_batch = {
+                    row[1] for row in conn.exec_driver_sql("PRAGMA table_info(jadambatchpusat)").fetchall()
+                }
+                if "production_order_id" not in kolom_batch:
+                    conn.exec_driver_sql(
+                        "ALTER TABLE jadambatchpusat ADD COLUMN production_order_id "
+                        "INTEGER REFERENCES jadamproductionorder(id)"
+                    )
+                conn.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_jadambatchpusat_production_order_id "
+                    "ON jadambatchpusat(production_order_id) WHERE production_order_id IS NOT NULL"
+                )
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
