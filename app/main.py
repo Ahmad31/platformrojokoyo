@@ -1217,6 +1217,13 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
             status = "siap_dikonfirmasi"
         if kode in ("JLF", "JHS") and not resep:
             status = "resep_wajib_dibedakan"
+        keselamatan = {
+            "operator_terlatih": policy.operator_terlatih,
+            "sop_kimia_terverifikasi": policy.sop_kimia_terverifikasi,
+            "sds_tersedia": policy.sds_tersedia,
+        }
+        if kode in ("JS", "JWA") and not all(keselamatan.values()):
+            status = "prasyarat_keselamatan_belum_lengkap"
         rekomendasi.append({
             "jenis": kode, "resep_key": resep,
             "stok_siap_liter": round(stok_siap, 3),
@@ -1232,6 +1239,7 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
             "tanggal_mulai_produksi": mulai,
             "tanggal_target_siap": target_siap,
             "status": status,
+            "prasyarat_keselamatan": keselamatan,
             "proyek_terkait": sorted(proyek_kebutuhan.get(kode, set())),
             "proyek_belum_terhitung": sorted(belum_terhitung.get(kode, set())),
             "dasar": (
