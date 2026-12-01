@@ -85,6 +85,7 @@ class JadamProductionPolicy(SQLModel, table=True):
     batch_size_liter: Optional[float] = Field(default=None, gt=0)
     lead_time_hari: Optional[int] = Field(default=None, ge=0)
     buffer_hari: int = Field(default=1, ge=0)
+    horizon_hari: int = Field(default=30, ge=1, le=365)
     aktif: bool = True
     operator_terlatih: bool = False
     sop_kimia_terverifikasi: bool = False
@@ -198,6 +199,7 @@ class JadamProductionPolicyIn(SQLModel):
     batch_size_liter: Optional[float] = Field(default=None, gt=0)
     lead_time_hari: Optional[int] = Field(default=None, ge=0)
     buffer_hari: int = Field(default=1, ge=0)
+    horizon_hari: int = Field(default=30, ge=1, le=365)
     aktif: bool = True
     operator_terlatih: bool = False
     sop_kimia_terverifikasi: bool = False
@@ -1087,7 +1089,7 @@ def daftar_kebijakan_produksi_jadam(user: User = Depends(user_aktif), session: S
         "id": x.id, "jenis": x.jenis, "resep_key": x.resep_key,
         "target_stock_liter": x.target_stock_liter, "safety_stock_liter": x.safety_stock_liter,
         "batch_size_liter": x.batch_size_liter, "lead_time_hari": x.lead_time_hari,
-        "buffer_hari": x.buffer_hari, "aktif": x.aktif,
+        "buffer_hari": x.buffer_hari, "horizon_hari": x.horizon_hari, "aktif": x.aktif,
         "operator_terlatih": x.operator_terlatih,
         "sop_kimia_terverifikasi": x.sop_kimia_terverifikasi,
         "sds_tersedia": x.sds_tersedia, "catatan": x.catatan,
