@@ -22,7 +22,7 @@ export default function InventoriJadam() {
   });
   const [p, setP] = useState({
     jenis: "JMS", resep_key: "", target_stock_liter: "0", safety_stock_liter: "0",
-    batch_size_liter: "", lead_time_hari: "", buffer_hari: "1", aktif: true,
+    batch_size_liter: "", lead_time_hari: "", buffer_hari: "1", horizon_hari: "30", aktif: true,
     operator_terlatih: false, sop_kimia_terverifikasi: false, sds_tersedia: false, catatan: ""
   });
 
@@ -51,7 +51,7 @@ export default function InventoriJadam() {
         safety_stock_liter: Number(p.safety_stock_liter),
         batch_size_liter: p.batch_size_liter === "" ? null : Number(p.batch_size_liter),
         lead_time_hari: p.lead_time_hari === "" ? null : Number(p.lead_time_hari),
-        buffer_hari: Number(p.buffer_hari)
+        buffer_hari: Number(p.buffer_hari), horizon_hari: Number(p.horizon_hari)
       }) });
       await muat();
     } catch (e: any) { setErr(e.message); }
@@ -138,6 +138,8 @@ export default function InventoriJadam() {
           <label>Ukuran satu batch produksi (liter)</label><input type="number" min="0.001" step="any" value={p.batch_size_liter} onChange={(e) => setP((v) => ({ ...v, batch_size_liter: e.target.value }))} placeholder="Kosong jika belum ditetapkan" />
           <label>Lead time produksi (hari)</label><input type="number" min="0" step="1" value={p.lead_time_hari} onChange={(e) => setP((v) => ({ ...v, lead_time_hari: e.target.value }))} placeholder="Gunakan data tervalidasi / SOP" />
           <label>Buffer waktu (hari)</label><input type="number" min="0" step="1" value={p.buffer_hari} onChange={(e) => setP((v) => ({ ...v, buffer_hari: e.target.value }))} />
+          <label>Jendela forecast kebutuhan (hari)</label><input type="number" min="1" max="365" step="1" value={p.horizon_hari} onChange={(e) => setP((v) => ({ ...v, horizon_hari: e.target.value }))} />
+          <p className="muted">Sistem merencanakan kebutuhan pada jendela ini mulai dari kebutuhan terjadwal terdekat, agar tidak memproduksi seluruh kebutuhan satu musim terlalu dini.</p>
           {(p.jenis === "JS" || p.jenis === "JWA") && <fieldset>
             <legend>Prasyarat keselamatan kimia (wajib untuk JS/JWA)</legend>
             <label><input type="checkbox" checked={p.operator_terlatih} onChange={(e) => setP((v) => ({ ...v, operator_terlatih: e.target.checked }))} /> Operator sudah terlatih</label>
@@ -150,7 +152,7 @@ export default function InventoriJadam() {
         </form>
         <h4>Kebijakan aktif</h4>
         {kebijakan.length === 0 ? <p className="muted">Belum ada kebijakan produksi. Buat kebijakan agar sistem dapat menyarankan jadwal produksi.</p> : <table><thead><tr><th>Input/resep</th><th>Target + cadangan</th><th>Ukuran batch</th><th>Lead time</th></tr></thead><tbody>
-          {kebijakan.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.target_stock_liter} + {x.safety_stock_liter} L</td><td>{x.batch_size_liter ?? "Belum diatur"} L</td><td>{x.lead_time_hari ?? "Profil master / belum tersedia"} hari<div className="muted">{x.jenis === "JS" || x.jenis === "JWA" ? (x.operator_terlatih && x.sop_kimia_terverifikasi && x.sds_tersedia ? "Prasyarat kimia lengkap" : "Prasyarat kimia belum lengkap") : ""}</div></td></tr>)}
+          {kebijakan.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.target_stock_liter} + {x.safety_stock_liter} L</td><td>{x.batch_size_liter ?? "Belum diatur"} L</td><td>{x.lead_time_hari ?? "Profil master / belum tersedia"} hari<div className="muted">Horizon {x.horizon_hari ?? 30} hari</div><div className="muted">{x.jenis === "JS" || x.jenis === "JWA" ? (x.operator_terlatih && x.sop_kimia_terverifikasi && x.sds_tersedia ? "Prasyarat kimia lengkap" : "Prasyarat kimia belum lengkap") : ""}</div></td></tr>)}
         </tbody></table>}
       </div>
 
@@ -162,7 +164,7 @@ export default function InventoriJadam() {
           <tbody>{rencanaProduksi.rekomendasi.map((x: any, i: number) => <tr key={i}>
             <td><b>{x.jenis}</b><div className="muted">{x.resep_key || "Umum"}</div></td>
             <td>{x.stok_siap_liter} + {x.pasokan_mendatang_liter} L</td>
-            <td>{x.target_plus_cadangan_liter} L<div className="muted">Forecast: {x.kebutuhan_terukur_siklus_liter} L</div></td>
+            <td>{x.target_plus_cadangan_liter} L<div className="muted">Forecast {x.horizon_forecast_hari ?? 30} hari: {x.kebutuhan_terukur_siklus_liter} L</div></td>
             <td>{x.jumlah_batch_disarankan == null ? "Ukuran batch belum diatur" : `${x.jumlah_batch_disarankan} batch · ${x.volume_produksi_disarankan_liter} L`}</td>
             <td>{x.tanggal_mulai_produksi || "Lead time belum diatur"}<div className="muted">Target siap: {x.tanggal_target_siap || "Belum ditentukan"}</div></td>
             <td>{x.status}{x.status === "siap_dikonfirmasi" && <div><button type="button" disabled={busy} onClick={() => konfirmasiProduksi(x)}>Konfirmasi rencana produksi</button></div>}</td>
