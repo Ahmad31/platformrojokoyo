@@ -61,6 +61,7 @@ class JadamBatchPusat(SQLModel, table=True):
     jenis: str = Field(index=True)
     resep_key: str = ""
     nama_batch: str = ""
+    production_order_id: Optional[int] = Field(default=None, foreign_key="jadamproductionorder.id", unique=True)
     volume_liter: float = Field(gt=0)
     tanggal_produksi: date
     perkiraan_siap: Optional[date] = None
@@ -1217,6 +1218,36 @@ def konfirmasi_rencana_produksi_jadam(data: JadamProductionOrderConfirmIn, user:
     return {"id": order.id, "status": order.status, "ok": True}
 
 
+@app.post("/inventori/jadam/rencana-produksi/{order_id}/mulai")
+def mulai_rencana_produksi_jadam(order_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    order = session.get(JadamProductionOrder, order_id)
+    if not order or order.user_id != user.id:
+        raise HTTPException(404, "Rencana produksi tidak ditemukan")
+    if order.status != "dikonfirmasi":
+        raise HTTPException(400, "Hanya rencana berstatus dikonfirmasi yang dapat dimulai.")
+    batch_lama = session.exec(select(JadamBatchPusat).where(
+        JadamBatchPusat.production_order_id == order.id
+    )).first()
+    if batch_lama:
+        raise HTTPException(409, "Batch aktual untuk rencana ini sudah dibuat.")
+    batch = JadamBatchPusat(
+        user_id=user.id, jenis=order.jenis, resep_key=order.resep_key,
+        nama_batch=f"PROD-{order.id}-{order.jenis}",
+        production_order_id=order.id,
+        volume_liter=order.volume_rencana_liter,
+        tanggal_produksi=datetime.now(ZoneInfo("Asia/Jakarta")).date(),
+        perkiraan_siap=order.tanggal_target_siap,
+        status_mutu="belum_diperiksa",
+        catatan=f"Dibuat dari rencana produksi #{order.id}. {order.catatan}".strip(),
+    )
+    order.status = "dalam_proses"
+    session.add(batch)
+    session.add(order)
+    session.commit()
+    session.refresh(batch)
+    return {"batch_id": batch.id, "order_id": order.id, "status_order": order.status, "status_batch": batch.status_mutu}
+
+
 @app.get("/inventori/jadam/rencana-produksi/daftar")
 def daftar_rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     rows = session.exec(select(JadamProductionOrder).where(
@@ -1228,6 +1259,8 @@ def daftar_rencana_produksi_jadam(user: User = Depends(user_aktif), session: Ses
         "tanggal_mulai_rencana": x.tanggal_mulai_rencana.isoformat(),
         "tanggal_target_siap": x.tanggal_target_siap.isoformat() if x.tanggal_target_siap else None,
         "status": x.status, "alasan": x.alasan, "catatan": x.catatan,
+        "batch_id": (session.exec(select(JadamBatchPusat).where(JadamBatchPusat.production_order_id == x.id)).first().id
+                     if session.exec(select(JadamBatchPusat).where(JadamBatchPusat.production_order_id == x.id)).first() else None),
     } for x in rows]
 
 
