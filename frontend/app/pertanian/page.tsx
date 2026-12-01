@@ -177,11 +177,7 @@ export default function Pertanian() {
           </div>
         ))}
         <p className="muted">Rumus: kuantitas referensi × (luas proyek / 3.300 m²) × jumlah aplikasi. Ini adalah estimasi program tanah, bukan dosis semprot daun.</p>
-        <h4>Estimasi program dasar tanah</h4>
-        {(rekomendasi.rencana_jadam?.program_dasar_jadam?.program || []).map((program: any) => <div key={program.kode} style={{ marginBottom: 10 }}>
-          <b>{program.nama}</b> · {program.jumlah_aplikasi == null ? "Frekuensi belum diatur" : program.jumlah_aplikasi + " kali"}
-          <table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total siklus</th></tr></thead><tbody>{(program.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi} {x.satuan}</td><td>{x.total_siklus == null ? "Atur frekuensi" : x.total_siklus + " " + x.satuan}</td></tr>)}</tbody></table>
-        </div>)}
+
         <h4>Estimasi semprot daun</h4>
         <p className="muted">Rentang per aplikasi; JS/JHS berdasarkan pengamatan. Asumsi cakupan 500 L/3.300 m².</p>
         <table><thead><tr><th>Input</th><th>Rentang per aplikasi</th></tr></thead><tbody>{(rekomendasi.rencana_jadam?.estimasi_referensi_jadam?.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi_min_liter}–{x.per_aplikasi_max_liter} L</td></tr>)}</tbody></table>
