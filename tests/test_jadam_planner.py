@@ -76,6 +76,43 @@ class JadamPlannerTests(unittest.TestCase):
         self.assertIn("pH tanah hasil pengukuran", result["data_opsional_belum_tersedia"])
         self.assertIn("tidak menyimpulkan pH", result["catatan"])
 
+    def test_production_rule_uses_forecast_stock_target_and_batch_rounding(self):
+        result = hitung_kebutuhan_produksi_jadam(
+            kebutuhan_terukur=18, stok_siap=5, pasokan_mendatang=3,
+            target_stok=10, safety_stock=2, batch_size=5,
+            lead_time_hari=4, buffer_hari=1,
+            tanggal_kebutuhan=date(2027, 1, 20), hari_ini=date(2027, 1, 1),
+        )
+        self.assertEqual(result["target_plus_cadangan_liter"], 20)
+        self.assertEqual(result["tersedia_proyeksi_liter"], 8)
+        self.assertEqual(result["kekurangan_liter"], 12)
+        self.assertEqual(result["jumlah_batch_disarankan"], 3)
+        self.assertEqual(result["volume_produksi_disarankan_liter"], 15)
+        self.assertEqual(result["tanggal_mulai_produksi"], "2027-01-15")
+        self.assertEqual(result["tanggal_target_siap"], "2027-01-20")
+
+    def test_conditional_inputs_are_not_turned_into_forecast_without_stock_policy(self):
+        result = hitung_kebutuhan_produksi_jadam(
+            kebutuhan_terukur=0, stok_siap=0, pasokan_mendatang=0,
+            target_stok=0, safety_stock=0, batch_size=10,
+            lead_time_hari=3, buffer_hari=1,
+            tanggal_kebutuhan=None, hari_ini=date(2027, 1, 1),
+        )
+        self.assertEqual(result["kekurangan_liter"], 0)
+        self.assertIsNone(result["jumlah_batch_disarankan"])
+        self.assertIsNone(result["tanggal_target_siap"])
+
+    def test_production_rule_does_not_guess_batch_size_or_lead_time(self):
+        result = hitung_kebutuhan_produksi_jadam(
+            kebutuhan_terukur=12, stok_siap=0, pasokan_mendatang=0,
+            target_stok=0, safety_stock=0, batch_size=None,
+            lead_time_hari=None, buffer_hari=1,
+            tanggal_kebutuhan=date(2027, 1, 20), hari_ini=date(2027, 1, 1),
+        )
+        self.assertEqual(result["kekurangan_liter"], 12)
+        self.assertIsNone(result["jumlah_batch_disarankan"])
+        self.assertIsNone(result["tanggal_mulai_produksi"])
+
     def test_calculates_area_dilution_and_recipe_scale(self):
         plan = buat_rencana_jadam(self.project, self.crop, self.profile, self.calibration)
         item = plan["input"][0]
