@@ -200,7 +200,21 @@ export default function InventoriJadam() {
           <tbody>{batch.map((x: any) => <tr key={x.id}>
             <td>{x.nama_batch}</td><td>{x.jenis}<div className="muted">{x.resep_key || "Varian belum diisi"}</div></td>
             <td>{x.volume_liter} L</td><td>{x.tanggal_produksi}</td>
-            <td>{x.tanggal_siap || x.perkiraan_siap || "Belum ditentukan"}</td><td>{x.status_stok}</td>
+            <td>{x.tanggal_siap || x.perkiraan_siap || "Belum ditentukan"}</td><td>{x.status_stok}
+              {x.status_mutu === "belum_diperiksa" && <div><button type="button" disabled={busy} onClick={async () => {
+                if (!window.confirm("Pastikan pemeriksaan mutu, kesiapan proses, kondisi penyimpanan dan catatan batch sudah dilakukan. Tandai batch ini layak digunakan?")) return;
+                setBusy(true); setErr("");
+                try {
+                  await api(`/inventori/jadam/batch/${x.id}`, { method: "PATCH", body: JSON.stringify({
+                    status_mutu: "layak", tanggal_siap: hariIni(),
+                    batas_pakai: x.batas_pakai, kondisi_simpan: x.kondisi_simpan,
+                    catatan: x.catatan
+                  }) });
+                  await muat();
+                } catch (e: any) { setErr(e.message); }
+                finally { setBusy(false); }
+              }}>Tandai layak setelah QC</button></div>}
+            </td>
           </tr>)}</tbody>
         </table></div>}
       </div>
