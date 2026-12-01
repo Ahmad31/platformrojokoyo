@@ -8,6 +8,7 @@ from app.main import (
     hitung_rekomendasi_stok_jadam,
     hitung_kebutuhan_produksi_jadam,
     susun_rekomendasi_jadwal,
+    tugas_jadam_dari_rencana,
 )
 from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
 
@@ -230,6 +231,37 @@ class JadamPlannerTests(unittest.TestCase):
         self.assertEqual(item["detail_fase"][0]["mode"], "berdasarkan_pengamatan")
         self.assertIn("soil foundation", item["detail_fase"][0]["fase"].lower())
         self.assertTrue(all(x["total_larutan_liter"] is None for x in item["detail_fase"]))
+
+
+    def test_each_scheduled_phase_gets_its_own_production_and_quality_tasks(self):
+        rencana = {"input": [{
+            "kode": "JMS",
+            "detail_fase": [
+                {"fase": "Vegetatif", "mode": "terjadwal", "tanggal_mulai_produksi": "2026-12-10", "tanggal_penggunaan_pertama": "2026-12-12"},
+                {"fase": "Generatif", "mode": "terjadwal", "tanggal_mulai_produksi": "2027-01-05", "tanggal_penggunaan_pertama": "2027-01-07"},
+            ],
+        }]}
+        tasks = tugas_jadam_dari_rencana(rencana)
+        self.assertEqual(len(tasks), 4)
+        self.assertEqual(tasks[("Persiapan input JADAM", "Mulai persiapan input JADAM JMS untuk fase Vegetatif")], date(2026, 12, 10))
+        self.assertEqual(tasks[("Persiapan input JADAM", "Mulai persiapan input JADAM JMS untuk fase Generatif")], date(2027, 1, 5))
+
+    def test_conditional_and_companion_phases_create_review_tasks_not_production(self):
+        rencana = {"input": [{
+            "kode": "JS",
+            "detail_fase": [
+                {"fase": "Pemantauan penyakit", "mode": "berdasarkan_pengamatan", "tanggal_tinjau_kesiapan": "2027-01-10", "tanggal_penggunaan_pertama": "2027-01-12"},
+            ],
+        }, {
+            "kode": "JWA",
+            "detail_fase": [
+                {"fase": "Aplikasi pendamping", "mode": "pendamping_aplikasi", "tanggal_penggunaan_pertama": "2027-01-12"},
+            ],
+        }]}
+        tasks = tugas_jadam_dari_rencana(rencana)
+        self.assertEqual(len(tasks), 2)
+        self.assertFalse(any("Mulai persiapan" in desc for _, desc in tasks))
+        self.assertEqual(tasks[("Pemantauan kebutuhan JADAM", "Tinjau kebutuhan input JADAM JS pada fase Pemantauan penyakit berdasarkan pengamatan; bukan perintah aplikasi")], date(2027, 1, 10))
 
     def test_stock_recommendation_uses_only_ready_stock(self):
         plan = {
