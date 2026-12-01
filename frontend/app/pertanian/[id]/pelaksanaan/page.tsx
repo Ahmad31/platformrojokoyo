@@ -76,6 +76,7 @@ export default function Pelaksanaan() {
               <div style={{ width: `${r.progress.persen}%`, background: "#2f6b3a", height: 12, borderRadius: 6 }} />
             </div>
             <p>{r.progress.selesai} dari {r.progress.total} tugas selesai ({r.progress.persen}%)</p>
+            {r.perlu_penjadwalan_ulang > 0 && <p className="muted">↻ {r.perlu_penjadwalan_ulang} tugas perlu penjadwalan ulang karena tanggal rekomendasinya sebelum mulai persiapan projek.</p>}
             {r.terlambat > 0 && <p className="err">⚠ {r.terlambat} tugas terlambat</p>}
             {r.hari_ini > 0 && <p><b>📌 {r.hari_ini} tugas dijadwalkan hari ini</b></p>}
             <table><tbody>
@@ -94,14 +95,15 @@ export default function Pelaksanaan() {
                 {semua ? "Ringkas" : `Tampilkan semua (${r.tugas.length})`}</button></p>
             <table><tbody>
               {tampil.map((t: any) => {
-                const telat = !t.selesai && t.tanggal < h;
-                const hari = !t.selesai && t.tanggal === h;
+                const perluJadwalUlang = !t.selesai && t.status === "perlu_penjadwalan_ulang";
+                const telat = !t.selesai && t.status === "terlambat";
+                const hari = !t.selesai && t.status === "hari_ini";
                 return (
                   <tr key={t.id} style={{ background: hari ? "#eef6e8" : undefined }}>
                     <td style={{ width: 30 }}><input type="checkbox" checked={t.selesai} onChange={() => centang(t)} style={{ width: "auto" }} /></td>
                     <td style={{ whiteSpace: "nowrap", color: telat ? "#b00020" : undefined }}>{t.tanggal}</td>
                     <td style={{ textDecoration: t.selesai ? "line-through" : undefined, opacity: t.selesai ? 0.6 : 1 }}>
-                      <b>{panen(t) ? "🌾 " : ""}{t.fase}</b>{telat && <span className="err"> (terlambat)</span>}{hari && " (hari ini)"}
+                      <b>{panen(t) ? "🌾 " : ""}{t.fase}</b>{perluJadwalUlang && <span className="muted"> (perlu penjadwalan ulang)</span>}{telat && <span className="err"> (terlambat)</span>}{hari && " (hari ini)"}
                       <div className="muted">{t.deskripsi}</div>
                     </td>
                   </tr>
