@@ -37,7 +37,7 @@ export default function Detail() {
   const a = d?.analisis;
   return (
     <Shell>
-      <Link href="/pertanian">← Semua projek</Link> · <Link href={`/pertanian/${id}/pelaksanaan`}><b>Mulai pelaksanaan →</b></Link> · <Link href={`/pertanian/${id}/laporan`}>Laporan</Link> · <Link href={`/pertanian/${id}/bibit`}>Kalkulator bibit</Link> · <Link href={`/pertanian/${id}/jadam`}><b>Manajemen JADAM →</b></Link>
+      <Link href="/pertanian">← Semua projek</Link> · <Link href={`/pertanian/${id}/pelaksanaan`}><b>Mulai pelaksanaan →</b></Link> · <Link href={`/pertanian/${id}/laporan`}>Laporan</Link> · <Link href={`/pertanian/${id}/bibit`}>Kalkulator bibit</Link> · <Link href={`/pertanian/${id}/jadam`}><b>Panduan JADAM →</b></Link>
       {err && <p className="err">{err}</p>}
       {!a ? (
         !err && <p className="muted">Menganalisis…</p>
@@ -66,16 +66,25 @@ export default function Detail() {
 
           {rencanaJadam && (
             <div className="card">
-              <h3>Rencana kebutuhan input JADAM</h3>
-              <p className="muted">Status kalibrasi: {rencanaJadam.kalibrasi.status === "terkalibrasi" ? "Terkalibrasi" : "Belum terkalibrasi"}. {rencanaJadam.kalibrasi.panduan}</p>
-              <table><thead><tr><th>Input</th><th>Perkiraan konsentrat</th><th>Status</th></tr></thead><tbody>
-                {rencanaJadam.input.map((x: any) => <tr key={x.kode}>
-                  <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td>
-                  <td>{x.konsentrat_per_aplikasi_liter == null ? "Belum dapat dihitung" : `${x.konsentrat_per_aplikasi_liter} L/aplikasi`}<div className="muted">{x.total_konsentrat_terjadwal_liter == null ? "Total belum dihitung" : `Total ${x.total_konsentrat_terjadwal_liter} L`}</div></td>
-                  <td>{x.status_rencana}</td>
-                </tr>)}
-              </tbody></table>
-              <p><Link href={`/pertanian/${id}/jadam`}><b>Kelola produksi batch dan aplikasi JADAM →</b></Link></p>
+              <h3>Estimasi kebutuhan input JADAM satu siklus</h3>
+              <p className="muted">Mencakup fase budidaya yang tercatat sampai panen. Kuantitas hanya dihitung dari kalibrasi dan rasio tervalidasi; fase pengamatan tidak dianggap sebagai aplikasi wajib.</p>
+              <div style={{ display: "grid", gap: 10 }}>
+                {rencanaJadam.input.map((x: any) => <div key={x.kode} style={{ border: "1px solid var(--bd)", borderRadius: 8, padding: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <b>{x.kode} — {x.nama}</b>
+                    <b>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung" : `${x.total_konsentrat_terjadwal_liter} L / siklus`}</b>
+                  </div>
+                  <div className="muted">{x.instruksi}</div>
+                  {(x.detail_fase || []).map((fase: any, i: number) => <div key={i} style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--bd)" }}>
+                    <b>{fase.fase}</b> <span className="muted">· {fase.mode === "terjadwal" ? "Terjadwal" : fase.mode === "berdasarkan_pengamatan" ? "Berdasarkan pengamatan" : "Pendamping bila diperlukan"}</span>
+                    <div className="muted">Tinjau kesiapan: {fase.tanggal_tinjau_kesiapan || fase.tanggal_penggunaan_pertama || "Belum ditentukan"}</div>
+                    {fase.tanggal_mulai_produksi && <div>Mulai persiapan: <b>{fase.tanggal_mulai_produksi}</b></div>}
+                    {fase.total_konsentrat_liter != null && <div>Kebutuhan fase: {fase.total_konsentrat_liter} L konsentrat</div>}
+                    {fase.mode === "terjadwal" && !fase.tanggal_mulai_produksi && <div className="muted">Waktu proses belum dikonfigurasi; tanggal produksi belum dapat ditentukan.</div>}
+                  </div>)}
+                </div>)}
+              </div>
+              <p><Link href={`/pertanian/${id}/jadam`}><b>Buka Panduan Kegiatan JADAM →</b></Link></p>
             </div>
           )}
 
