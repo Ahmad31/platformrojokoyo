@@ -1604,7 +1604,7 @@ async def asisten_jadam_proyek(
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": "Konteks proyek (data sistem): "
                          + json.dumps(context, ensure_ascii=False, default=str)
-                         + "\\n\\nPertanyaan petani: " + data.pertanyaan},
+                         + "\n\nPertanyaan petani: " + data.pertanyaan},
                     ],
                 },
             )
