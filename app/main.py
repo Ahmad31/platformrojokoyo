@@ -2235,7 +2235,50 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
         ):
             session.commit()
 
+    # Normalisasi tugas yang secara kalkulasi jatuh sebelum tanggal mulai proyek.
+    # Pemantauan JADAM dilakukan pada hari pertama; persiapan lahan dimulai hari berikutnya.
+    tugas_proyek = session.exec(q.order_by(Tugas.tanggal, Tugas.urutan)).all()
+    if jadwalkan_tugas_awal_proyek(tugas_proyek, p):
+        session.add_all(tugas_proyek)
+        session.commit()
+
     return session.exec(q.order_by(Tugas.tanggal, Tugas.urutan)).all()
+
+
+def jadwalkan_tugas_awal_proyek(tugas: list[Tugas], proyek: Proyek) -> bool:
+    """Pindahkan tugas terbuka pra-mulai ke awal proyek tanpa mengubah riwayat."""
+    awal = [
+        t for t in tugas
+        if not t.selesai and t.tanggal < proyek.tanggal_mulai
+    ]
+    if not awal:
+        return False
+
+    pemantauan = [t for t in awal if "pemantauan kebutuhan jadam" in t.fase.lower()]
+    persiapan_lahan = [t for t in awal if "persiapan lahan" in t.fase.lower()]
+    lainnya = [t for t in awal if t not in pemantauan and t not in persiapan_lahan]
+
+    berubah = False
+
+    def atur(tugas_list, tanggal):
+        nonlocal berubah
+        for tugas_item in tugas_list:
+            if tugas_item.tanggal != tanggal:
+                tugas_item.tanggal = tanggal
+                berubah = True
+
+    atur(pemantauan, proyek.tanggal_mulai)
+    tanggal_persiapan = proyek.tanggal_mulai + timedelta(days=1 if pemantauan else 0)
+    atur(persiapan_lahan, tanggal_persiapan)
+
+    tanggal_lain = tanggal_persiapan + timedelta(days=1 if persiapan_lahan else 0)
+    for offset, tugas_item in enumerate(sorted(lainnya, key=lambda x: (x.tanggal, x.urutan))):
+        tanggal_baru = tanggal_lain + timedelta(days=offset)
+        if tugas_item.tanggal != tanggal_baru:
+            tugas_item.tanggal = tanggal_baru
+            berubah = True
+
+    return berubah
 
 
 def hapus_item(session: Session, user: User, model, item_id: int):
