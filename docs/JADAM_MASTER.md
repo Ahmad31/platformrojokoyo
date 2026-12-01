@@ -8,6 +8,54 @@ Data Master JADAM memisahkan tiga hal:
 2. **Kalibrasi tanaman**: volume larutan kerja per hektare dan fase/hari aplikasi untuk tiap jenis tanaman.
 3. **Rencana proyek**: snapshot hasil perhitungan saat proyek dibuat. Snapshot proyek lama dapat diperbarui dari halaman Manajemen JADAM.
 
+## Kalkulator program dasar JADAM berbasis referensi
+
+Kalkulator menambahkan program tanah yang dirujuk dari Youngsang Cho, *JADAM Organic Farming* (2016), bagian Soil Management, hlm. 214–217. Acuan kuantitas program pada buku adalah untuk 0,33 ha (3.300 m²), lalu diskalakan proporsional ke luas proyek.
+
+### Soil Foundation Builder
+
+Per paket program per 3.300 m²:
+- JMS: 500 L
+- Garam laut: 1,5 kg
+- Phyllite solution: 60 L
+- GC-JLF: 60 L
+
+Buku menyebut pengulangan 3–4 kali dalam konteks persiapan tanah sebelum pindah tanam/pembungaan. Platform menyediakan pilihan 3 atau 4 kali. Pilihan tersebut bukan interval kalender otomatis dan harus disesuaikan dengan metode tanam serta fase tanaman.
+
+### Basic Additional Fertilizer
+
+Per paket program per 3.300 m²:
+- JMS: 500 L
+- Air laut: 60 L atau alternatif garam laut 1,5 kg
+- Phyllite solution: 60 L
+- GC-JLF: 30 L
+
+Buku menyebut penggunaan berlanjut selama pertumbuhan, tetapi tidak memberikan satu jumlah pengulangan universal untuk semua tanaman. Karena itu frekuensi program ini wajib diisi pengguna. Sistem tidak mengasumsikan jumlah aplikasi baku.
+
+### Rumus skala
+
+`faktor_skala = luas_proyek_m2 / 3300`
+
+`kebutuhan_per_aplikasi = kuantitas_referensi × faktor_skala`
+
+`total_siklus = kebutuhan_per_aplikasi × jumlah_aplikasi`
+
+Contoh lahan 200 m² (faktor 0,060606):
+- Soil Foundation per aplikasi: JMS 30,303 L; garam laut 90,9 g; phyllite solution 3,636 L; GC-JLF 3,636 L.
+- Basic Additional per aplikasi: JMS 30,303 L; air laut 3,636 L atau garam laut 90,9 g; phyllite solution 3,636 L; GC-JLF 1,818 L.
+
+Angka di atas adalah hasil penskalaan paket program referensi, bukan total kebutuhan musim. Total baru dapat dihitung setelah jumlah aplikasi ditetapkan. Kuantitas tersebut juga tidak boleh dicampur dengan konsentrasi semprot JS/JHS/JWA atau volume larutan semprot daun.
+
+### Pengaturan pada platform
+
+- Endpoint `GET /proyek/{id}/jadam/rencana` menyajikan program dasar dan kuantitas per aplikasi.
+- Endpoint `POST /proyek/{id}/jadam/program-dasar` menyimpan frekuensi Soil Foundation (3–4 kali) dan Basic Additional (1–100 kali) pada snapshot proyek.
+- Tombol perbarui rencana mempertahankan frekuensi yang telah disimpan.
+- Frekuensi Basic Additional adalah input pengguna, bukan angka resmi yang ditetapkan buku.
+- Referensi: Youngsang Cho, *JADAM Organic Farming* (2016), hlm. 214–217. Situs penerbit/organisasi JADAM: https://en.jadam.kr/ .
+
+Program dalam buku adalah kerangka pengelolaan tanah. Validasi kesesuaian metode, kondisi lahan, kualitas air, tanaman, dan cara aplikasi tetap diperlukan. Kalkulator tidak mengubah angka referensi menjadi jaminan hasil atau rekomendasi pestisida.
+
 ## Formula perhitungan
 
 - Luas hektare = luas proyek (m²) / 10.000.
