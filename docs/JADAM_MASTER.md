@@ -280,3 +280,13 @@ Jika ukuran batch atau lead time belum diketahui, sistem menampilkan kekurangan 
 - JS memakai NaOH dan JWA memakai KOH. Sistem mensyaratkan operator terlatih, SOP dan SDS sebelum konfirmasi order; ini bukan pengganti penilaian keselamatan kerja atau SOP lokal. Sistem tidak memberikan petunjuk pencampuran kimia.
 - Untuk JLF, resep dan lama proses bergantung bahan baku. Jangan menetapkan lead time generik tanpa pencatatan dan validasi batch lokal.
 - Umur simpan tidak diasumsikan. Batch yang melewati batas pakai tidak masuk stok siap.
+
+
+### Siklus batch produksi dan pemeriksaan mutu
+
+- Setelah order dikonfirmasi, tombol **Mulai produksi & buat batch** membuat batch pusat aktual berstatus `belum_diperiksa` dan mengubah order menjadi `dalam_proses`.
+- Operator harus menyelesaikan proses berdasarkan SOP input yang dipilih dan mencatat hasil aktual.
+- Endpoint `PATCH /inventori/jadam/batch/{batch_id}` digunakan untuk menyimpan hasil pemeriksaan. Status `layak` wajib disertai tanggal siap aktual.
+- Batch dari order yang lolos pemeriksaan mengubah order menjadi `selesai`; batch yang dinyatakan tidak layak mengubah order menjadi `gagal_qc`.
+- Tombol UI hanya membantu pencatatan. Tanggung jawab pemeriksaan mutu tetap pada operator; klik tombol bukan bukti otomatis bahwa batch aman atau efektif.
+- Migrasi SQLite menambahkan kolom `production_order_id` pada tabel batch pusat versi awal dan indeks unik agar satu order tidak menghasilkan batch ganda.
