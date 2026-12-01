@@ -718,6 +718,81 @@ def konfigurasi_jadam(session: Session) -> tuple[dict, dict]:
     return profil, kalibrasi
 
 
+
+# Acuan program tanah JADAM dari buku JADAM Organic Farming (Youngsang Cho, 2016),
+# bab Soil Management, hlm. 214-217. Angka per 0,33 ha (3.300 m2).
+# Ini adalah takaran satu paket program, bukan total musim atau dosis semprot daun.
+JADAM_PROGRAM_DASAR = {
+    "sumber": "JADAM Organic Farming, Youngsang Cho (2016), hlm. 214-217, program Soil Foundation Builder dan Basic Additional Fertilizer.",
+    "sumber_url": "https://en.jadam.kr/",
+    "luas_acuan_m2": 3300,
+    "program": [
+        {
+            "kode": "soil_foundation", "nama": "Soil Foundation Builder",
+            "fase": "Persiapan tanah sebelum tanam/pindah tanam",
+            "jumlah_aplikasi_min": 3, "jumlah_aplikasi_default": 3, "jumlah_aplikasi_max": 4,
+            "frekuensi_status": "pilihan_pengguna_dalam_rentang_referensi",
+            "input_per_program": [
+                {"kode": "JMS", "jumlah": 500, "satuan": "liter"},
+                {"kode": "garam_laut", "jumlah": 1.5, "satuan": "kg"},
+                {"kode": "phyllite_solution", "jumlah": 60, "satuan": "liter"},
+                {"kode": "GC_JLF", "jumlah": 60, "satuan": "liter"}
+            ],
+            "catatan": "Program soil foundation sebelum pindah tanam dan menjelang pembungaan; referensi menyebut pengulangan 3-4 kali sebelum pindah tanam/pembungaan. Terapkan hanya bila sesuai metode dan kondisi tanaman."
+        },
+        {
+            "kode": "basic_additional", "nama": "Basic Additional Fertilizer",
+            "fase": "Pemeliharaan selama pertumbuhan",
+            "jumlah_aplikasi_min": 1, "jumlah_aplikasi_default": None, "jumlah_aplikasi_max": None,
+            "frekuensi_status": "wajib_diatur_pengguna",
+            "input_per_program": [
+                {"kode": "JMS", "jumlah": 500, "satuan": "liter"},
+                {"kode": "air_laut_atau_garam", "jumlah": 60, "satuan": "liter air laut atau 1.5 kg garam laut"},
+                {"kode": "phyllite_solution", "jumlah": 60, "satuan": "liter"},
+                {"kode": "GC_JLF", "jumlah": 30, "satuan": "liter"}
+            ],
+            "catatan": "Referensi menyatakan digunakan berlanjut selama pertumbuhan, tetapi tidak menetapkan satu frekuensi universal untuk semua tanaman. Pengguna harus mengisi jumlah aplikasi/frekuensi sesuai rencana budidaya."
+        }
+    ],
+    "catatan_skala": "Jumlah dihitung proporsional terhadap luas proyek. Validasi metode aplikasi, kondisi tanah, tanaman, dan volume air setempat tetap diperlukan."
+}
+
+
+def hitung_program_dasar_jadam(luas_m2: float, frekuensi: Optional[dict] = None) -> dict:
+    """Hitung paket program dasar JADAM per luas dan jumlah pengulangan pilihan pengguna."""
+    faktor = float(luas_m2) / JADAM_PROGRAM_DASAR["luas_acuan_m2"]
+    frekuensi = frekuensi or {}
+    hasil_program = []
+    for program in JADAM_PROGRAM_DASAR["program"]:
+        jumlah = frekuensi.get(program["kode"], program["jumlah_aplikasi_default"])
+        if jumlah is not None:
+            jumlah = int(jumlah)
+            if jumlah < program["jumlah_aplikasi_min"]:
+                jumlah = program["jumlah_aplikasi_min"]
+            if program["jumlah_aplikasi_max"] is not None:
+                jumlah = min(jumlah, program["jumlah_aplikasi_max"])
+        inputs = []
+        for item in program["input_per_program"]:
+            per_aplikasi = round(item["jumlah"] * faktor, 3)
+            inputs.append({
+                **item, "per_aplikasi": per_aplikasi,
+                "total_siklus": round(per_aplikasi * jumlah, 3) if jumlah is not None else None
+            })
+        hasil_program.append({
+            "kode": program["kode"], "nama": program["nama"], "fase": program["fase"],
+            "jumlah_aplikasi": jumlah, "jumlah_aplikasi_min": program["jumlah_aplikasi_min"],
+            "jumlah_aplikasi_default": program["jumlah_aplikasi_default"],
+            "jumlah_aplikasi_max": program["jumlah_aplikasi_max"],
+            "frekuensi_status": program["frekuensi_status"], "input": inputs, "catatan": program["catatan"]
+        })
+    return {
+        "luas_acuan_m2": JADAM_PROGRAM_DASAR["luas_acuan_m2"], "luas_proyek_m2": luas_m2,
+        "faktor_skala": round(faktor, 6), "sumber": JADAM_PROGRAM_DASAR["sumber"],
+        "sumber_url": JADAM_PROGRAM_DASAR["sumber_url"], "catatan_skala": JADAM_PROGRAM_DASAR["catatan_skala"],
+        "program": hasil_program,
+        "rumus": "Kebutuhan per aplikasi = takaran referensi × (luas proyek / 3.300 m²); total siklus = kebutuhan per aplikasi × jumlah aplikasi yang dipilih."
+    }
+
 def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = None, kalibrasi_master: Optional[dict] = None) -> dict:
     """Prediksi kebutuhan JADAM dari kalibrasi per input/fase; nilai yang belum tervalidasi tidak ditebak."""
     profil_master = profil_master or JADAM_MASTER
@@ -957,8 +1032,10 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "instruksi": instruksi,
         })
 
+    program_dasar = hitung_program_dasar_jadam(p.luas_m2)
     return {
         "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
+        "program_dasar_jadam": program_dasar,
         "kalibrasi": {
             "volume_larutan_liter_per_ha": volume_ha_global,
             "status": "terkalibrasi" if volume_ha_global is not None else "terkalibrasi_per_fase" if any(
