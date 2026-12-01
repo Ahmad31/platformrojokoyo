@@ -2265,10 +2265,12 @@ def jadwalkan_tugas_awal_proyek(tugas: list[Tugas], proyek: Proyek) -> bool:
         if "persiapan lahan" in t.fase.lower()
         and t.tanggal <= tanggal_mulai
     ]
-    khusus = set(pemantauan + persiapan_lahan)
+    # Gunakan identitas objek, bukan set objek ORM/SimpleNamespace yang
+    # belum tentu hashable.
+    khusus_ids = {id(t) for t in pemantauan + persiapan_lahan}
     lainnya = [
         t for t in terbuka
-        if t.tanggal < tanggal_mulai and t not in khusus
+        if t.tanggal < tanggal_mulai and id(t) not in khusus_ids
     ]
 
     # Tidak ada tugas yang perlu dinormalisasi.
