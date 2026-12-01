@@ -2246,27 +2246,34 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
 
 
 def jadwalkan_tugas_awal_proyek(tugas: list[Tugas], proyek: Proyek) -> bool:
-    """Pindahkan tugas terbuka pra-mulai ke awal proyek tanpa mengubah riwayat."""
-    awal = [
-        t for t in tugas
-        if not t.selesai and t.tanggal < proyek.tanggal_mulai
-    ]
-    if not awal:
-        return False
+    """Tempatkan pemantauan JADAM di hari pertama dan persiapan lahan di hari berikutnya.
 
-    pemantauan = [t for t in awal if "pemantauan kebutuhan jadam" in t.fase.lower()]
-    pemantauan_ids = {t.id for t in pemantauan}
-    # Persiapan lahan pada hari pertama ikut digeser agar pemeriksaan awal
-    # JADAM tidak bertumpuk dengan pekerjaan fisik lahan.
+    Normalisasi tidak bergantung pada adanya tugas yang bertanggal sebelum proyek.
+    Dengan demikian, tugas persiapan lahan yang kebetulan sudah jatuh pada tanggal
+    mulai tetap digeser ke hari kedua. Tugas selesai tidak pernah diubah.
+    """
+    tanggal_mulai = proyek.tanggal_mulai
+    terbuka = [t for t in tugas if not t.selesai]
+
+    pemantauan = [
+        t for t in terbuka
+        if "pemantauan kebutuhan jadam" in t.fase.lower()
+        and t.tanggal <= tanggal_mulai
+    ]
     persiapan_lahan = [
-        t for t in tugas
-        if not t.selesai and "persiapan lahan" in t.fase.lower()
-        and t.tanggal <= proyek.tanggal_mulai
+        t for t in terbuka
+        if "persiapan lahan" in t.fase.lower()
+        and t.tanggal <= tanggal_mulai
     ]
+    khusus = set(pemantauan + persiapan_lahan)
     lainnya = [
-        t for t in awal
-        if t not in pemantauan and t not in persiapan_lahan
+        t for t in terbuka
+        if t.tanggal < tanggal_mulai and t not in khusus
     ]
+
+    # Tidak ada tugas yang perlu dinormalisasi.
+    if not pemantauan and not persiapan_lahan and not lainnya:
+        return False
 
     berubah = False
 
@@ -2277,10 +2284,14 @@ def jadwalkan_tugas_awal_proyek(tugas: list[Tugas], proyek: Proyek) -> bool:
                 tugas_item.tanggal = tanggal
                 berubah = True
 
-    atur(pemantauan, proyek.tanggal_mulai)
-    tanggal_persiapan = proyek.tanggal_mulai + timedelta(days=1 if pemantauan else 0)
+    # Pemantauan kebutuhan JADAM menjadi aktivitas awal pada tanggal mulai.
+    atur(pemantauan, tanggal_mulai)
+
+    # Persiapan lahan dilakukan setelah pemantauan awal, yaitu hari berikutnya.
+    tanggal_persiapan = tanggal_mulai + timedelta(days=1 if pemantauan else 0)
     atur(persiapan_lahan, tanggal_persiapan)
 
+    # Tugas pra-mulai lain dijadwalkan setelah dua aktivitas awal tersebut.
     tanggal_lain = tanggal_persiapan + timedelta(days=1 if persiapan_lahan else 0)
     for offset, tugas_item in enumerate(sorted(lainnya, key=lambda x: (x.tanggal, x.urutan))):
         tanggal_baru = tanggal_lain + timedelta(days=offset)
