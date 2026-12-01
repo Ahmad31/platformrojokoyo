@@ -1793,8 +1793,10 @@ def perbarui_rencana_jadam(proyek_id: int, user: User = Depends(user_aktif), ses
     row = session.get(RencanaJadam, p.id)
     old_program = (row.data or {}).get("program_dasar_jadam", {}) if row else {}
     old_freq = {x.get("kode"): x.get("jumlah_aplikasi") for x in old_program.get("program", [])}
+    old_foliar_freq = (row.data or {}).get("estimasi_referensi_jadam", {}).get("frekuensi", {}) if row else {}
     data = buat_rencana_jadam(p, crop_dict(tanaman), profil, kalibrasi)
     data["program_dasar_jadam"] = hitung_program_dasar_jadam(p.luas_m2, old_freq)
+    data["estimasi_referensi_jadam"] = hitung_estimasi_referensi_jadam(p.luas_m2, old_foliar_freq)
     if row:
         row.data = data
     else:
