@@ -166,6 +166,17 @@ export default function Pertanian() {
           <p className="muted">{rekomendasi.jadwal_persiapan_jadam.catatan}</p>
           <p className="muted">Tanggal aplikasi belum dibuat otomatis karena interval kalender per tanaman belum dikonfigurasi dan divalidasi.</p>
         </div>}
+        <h4>Program dasar JADAM — acuan 3.300 m²</h4>
+        <p className="muted">Perhitungan awal menggunakan program Soil Foundation Builder dan Basic Additional Fertilizer dari JADAM Organic Farming (Youngsang Cho, 2016), hlm. 214–217. Angka per aplikasi diskalakan menurut luas proyek. Frekuensi Basic Additional harus diatur setelah proyek dibuat.</p>
+        {(rekomendasi.rencana_jadam?.program_dasar_jadam?.program || []).map((program: any) => (
+          <div key={program.kode} style={{ marginBottom: 12 }}>
+            <b>{program.nama}</b> — {program.jumlah_aplikasi == null ? "frekuensi belum diatur" : program.jumlah_aplikasi + " kali"}
+            <table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total awal</th></tr></thead><tbody>
+              {(program.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi} {x.satuan}</td><td>{x.total_siklus == null ? "Atur frekuensi di Panduan JADAM" : x.total_siklus + " " + x.satuan}</td></tr>)}
+            </tbody></table>
+          </div>
+        ))}
+        <p className="muted">Rumus: kuantitas referensi × (luas proyek / 3.300 m²) × jumlah aplikasi. Ini adalah estimasi program tanah, bukan dosis semprot daun.</p>
         <h4>Proyeksi stok gudang pusat</h4>
         <p className="muted">Perbandingan awal ini belum mengalokasikan stok antarproyek.</p>
         <table><tbody>{(rekomendasi.pasokan_gudang_pusat || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.kekurangan_terhitung_liter == null ? "Menunggu kalibrasi" : x.kekurangan_terhitung_liter + " L kekurangan"}</td><td>{x.status}</td></tr>)}</tbody></table>
