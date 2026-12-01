@@ -1060,6 +1060,10 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
 def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     row = session.get(RencanaJadam, p.id)
     if row and "kalibrasi" in row.data and "peringatan" in row.data:
+        if "program_dasar_jadam" not in row.data:
+            row.data = {**row.data, "program_dasar_jadam": hitung_program_dasar_jadam(p.luas_m2)}
+            session.add(row)
+            session.commit()
         return row.data
     profil, kalibrasi = konfigurasi_jadam(session)
     data = buat_rencana_jadam(p, crop, profil, kalibrasi)
@@ -1744,8 +1748,11 @@ def perbarui_rencana_jadam(proyek_id: int, user: User = Depends(user_aktif), ses
     if not tanaman:
         raise HTTPException(404, "Data tanaman tidak ditemukan")
     profil, kalibrasi = konfigurasi_jadam(session)
-    data = buat_rencana_jadam(p, crop_dict(tanaman), profil, kalibrasi)
     row = session.get(RencanaJadam, p.id)
+    old_program = (row.data or {}).get("program_dasar_jadam", {}) if row else {}
+    old_freq = {x.get("kode"): x.get("jumlah_aplikasi") for x in old_program.get("program", [])}
+    data = buat_rencana_jadam(p, crop_dict(tanaman), profil, kalibrasi)
+    data["program_dasar_jadam"] = hitung_program_dasar_jadam(p.luas_m2, old_freq)
     if row:
         row.data = data
     else:
