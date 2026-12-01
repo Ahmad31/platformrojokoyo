@@ -800,8 +800,14 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             tanggal_akhir = p.tanggal_mulai + timedelta(days=last_day)
             lead_min = profil.get("waktu_proses_hari_min")
             lead_max = profil.get("waktu_proses_hari_max")
-            mulai_produksi = (
+            # Tanggal tinjau untuk semua mode; mode kondisional hanya pengingat,
+            # bukan perintah membuat atau mengaplikasikan input.
+            tanggal_tinjau = (
                 tanggal_penggunaan - timedelta(days=int(lead_max))
+                if lead_max is not None else tanggal_penggunaan
+            )
+            mulai_produksi = (
+                tanggal_tinjau
                 if lead_max is not None and not kondisional and not pendamping else None
             )
             batas_mulai_produksi = (
@@ -846,6 +852,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
                 "status_kalibrasi_volume": "terkalibrasi" if volume_ha_event is not None else "belum_terkalibrasi",
                 "tanggal_penggunaan_pertama": tanggal_penggunaan.isoformat(),
                 "tanggal_penggunaan_terakhir": tanggal_akhir.isoformat(),
+                "tanggal_tinjau_kesiapan": tanggal_tinjau.isoformat(),
                 "tanggal_mulai_produksi": mulai_produksi.isoformat() if mulai_produksi else None,
                 "tanggal_mulai_produksi_terakhir": batas_mulai_produksi.isoformat() if batas_mulai_produksi else None,
             })
@@ -945,6 +952,8 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "apd": profil.get("apd"),
             "sumber_referensi": profil.get("sumber_referensi", []),
             "detail_fase": detail_fase,
+            "cakupan_estimasi": "seluruh_periode_budidaya",
+            "jumlah_fase_dianalisis": len(detail_fase),
             "instruksi": instruksi,
         })
 
@@ -1868,6 +1877,42 @@ class BiayaIn(SQLModel):
     jumlah: float = Field(gt=0)
 
 
+def tugas_jadam_dari_rencana(rencana: dict) -> dict:
+    """Bangun checklist per fase tanpa menebak waktu proses atau kebutuhan kondisional."""
+    desired = {}
+    for item in rencana.get("input", []):
+        kode = item.get("kode")
+        if not kode:
+            continue
+        for nomor, fase in enumerate(item.get("detail_fase", []), start=1):
+            nama_fase = str(fase.get("fase") or f"Fase {nomor}").strip()
+            tanggal_pakai = fase.get("tanggal_penggunaan_pertama")
+            mode = fase.get("mode")
+            if mode == "terjadwal":
+                tanggal_produksi = fase.get("tanggal_mulai_produksi")
+                if tanggal_produksi:
+                    deskripsi = f"Mulai persiapan input JADAM {kode} untuk fase {nama_fase}"
+                    desired[("Persiapan input JADAM", deskripsi)] = date.fromisoformat(tanggal_produksi)
+                if tanggal_pakai:
+                    deskripsi = f"Periksa kesiapan dan mutu batch {kode} sebelum fase {nama_fase}"
+                    desired[("Pemeriksaan input JADAM", deskripsi)] = date.fromisoformat(tanggal_pakai)
+            elif mode == "berdasarkan_pengamatan":
+                tanggal_tinjau = fase.get("tanggal_tinjau_kesiapan") or tanggal_pakai
+                if tanggal_tinjau:
+                    deskripsi = (
+                        f"Tinjau kebutuhan input JADAM {kode} pada fase {nama_fase} "
+                        "berdasarkan pengamatan; bukan perintah aplikasi"
+                    )
+                    desired[("Pemantauan kebutuhan JADAM", deskripsi)] = date.fromisoformat(tanggal_tinjau)
+            elif mode == "pendamping_aplikasi" and tanggal_pakai:
+                deskripsi = (
+                    f"Tinjau kebutuhan pendamping JADAM {kode} pada fase {nama_fase} "
+                    "dan periksa kompatibilitas"
+                )
+                desired[("Pemeriksaan pendamping JADAM", deskripsi)] = date.fromisoformat(tanggal_pakai)
+    return desired
+
+
 def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
     """Buat checklist tanaman dan sinkronkan tugas JADAM dengan rencana aktif.
 
@@ -1914,18 +1959,7 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
     tanaman = session.get(Tanaman, p.nama_tanaman)
     if tanaman:
         rencana = pastikan_rencana_jadam(session, p, crop_dict(tanaman))
-        desired = {}
-        for input_jadam in rencana.get("input", []):
-            tanggal_prod = input_jadam.get("tanggal_mulai_produksi")
-            tanggal_pakai = input_jadam.get("tanggal_penggunaan_pertama")
-            kode = input_jadam.get("kode")
-            if not tanggal_prod or not kode:
-                continue
-            produksi_desc = f"Mulai produksi {kode} sesuai resep dan volume rencana"
-            desired[("Produksi input JADAM", produksi_desc)] = date.fromisoformat(tanggal_prod)
-            if tanggal_pakai:
-                cek_desc = f"Periksa kesiapan dan mutu batch {kode} sebelum digunakan"
-                desired[("Pemeriksaan input JADAM", cek_desc)] = date.fromisoformat(tanggal_pakai)
+        desired = tugas_jadam_dari_rencana(rencana)
 
         existing = session.exec(q).all()
         matched = set()
@@ -1991,9 +2025,12 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
         for tugas in existing:
             fase = tugas.fase.strip().lower()
             is_jadam_phase = fase in ("produksi input jadam", "pemeriksaan input jadam")
-            is_generated = tugas.deskripsi.startswith("Mulai produksi ") or tugas.deskripsi.startswith(
-                "Periksa kesiapan dan mutu batch "
-            )
+            is_generated = tugas.deskripsi.startswith((
+                "Mulai persiapan input JADAM ",
+                "Periksa kesiapan dan mutu batch ",
+                "Tinjau kebutuhan input JADAM ",
+                "Tinjau kebutuhan pendamping JADAM ",
+            ))
             key = (tugas.fase, tugas.deskripsi)
 
             # Hapus hanya tugas JADAM lama yang generik dan belum dikerjakan.
