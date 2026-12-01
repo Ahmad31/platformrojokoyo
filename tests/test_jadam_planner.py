@@ -7,6 +7,7 @@ from app.main import (
     buat_rencana_jadam,
     hitung_rekomendasi_stok_jadam,
     hitung_kebutuhan_produksi_jadam,
+    hitung_program_dasar_jadam,
     susun_rekomendasi_jadwal,
     tugas_jadam_dari_rencana,
 )
@@ -301,6 +302,33 @@ class JadamPlannerTests(unittest.TestCase):
         item = plan["input"][0]
         self.assertIsNone(item["jumlah_aplikasi_terjadwal"])
         self.assertIsNone(item["total_konsentrat_terjadwal_liter"])
+
+
+
+class JadamBaseProgramCalculatorTests(unittest.TestCase):
+    def test_scales_official_soil_program_to_200_square_meters(self):
+        result = hitung_program_dasar_jadam(200)
+        soil = next(x for x in result["program"] if x["kode"] == "soil_foundation")
+        basic = next(x for x in result["program"] if x["kode"] == "basic_additional")
+        jms_soil = next(x for x in soil["input"] if x["kode"] == "JMS")
+        jlf_soil = next(x for x in soil["input"] if x["kode"] == "GC_JLF")
+        jlf_basic = next(x for x in basic["input"] if x["kode"] == "GC_JLF")
+        self.assertAlmostEqual(jms_soil["per_aplikasi"], 30.303, places=3)
+        self.assertAlmostEqual(jms_soil["total_siklus"], 90.909, places=3)
+        self.assertAlmostEqual(jlf_soil["per_aplikasi"], 3.636, places=3)
+        self.assertAlmostEqual(jlf_basic["per_aplikasi"], 1.818, places=3)
+        self.assertIsNone(jlf_basic["total_siklus"])
+
+    def test_user_frequency_updates_program_cycle_total(self):
+        result = hitung_program_dasar_jadam(200, {"soil_foundation": 4, "basic_additional": 5})
+        soil = next(x for x in result["program"] if x["kode"] == "soil_foundation")
+        basic = next(x for x in result["program"] if x["kode"] == "basic_additional")
+        jms_soil = next(x for x in soil["input"] if x["kode"] == "JMS")
+        jlf_basic = next(x for x in basic["input"] if x["kode"] == "GC_JLF")
+        self.assertEqual(soil["jumlah_aplikasi"], 4)
+        self.assertEqual(basic["jumlah_aplikasi"], 5)
+        self.assertAlmostEqual(jms_soil["total_siklus"], 121.212, places=3)
+        self.assertAlmostEqual(jlf_basic["total_siklus"], 9.09, places=2)
 
 
 if __name__ == "__main__":
