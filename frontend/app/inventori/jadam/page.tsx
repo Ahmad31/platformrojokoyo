@@ -22,7 +22,8 @@ export default function InventoriJadam() {
   });
   const [p, setP] = useState({
     jenis: "JMS", resep_key: "", target_stock_liter: "0", safety_stock_liter: "0",
-    batch_size_liter: "", lead_time_hari: "", buffer_hari: "1", aktif: true, catatan: ""
+    batch_size_liter: "", lead_time_hari: "", buffer_hari: "1", aktif: true,
+    operator_terlatih: false, sop_kimia_terverifikasi: false, sds_tersedia: false, catatan: ""
   });
 
   const muat = useCallback(async () => {
@@ -137,12 +138,19 @@ export default function InventoriJadam() {
           <label>Ukuran satu batch produksi (liter)</label><input type="number" min="0.001" step="any" value={p.batch_size_liter} onChange={(e) => setP((v) => ({ ...v, batch_size_liter: e.target.value }))} placeholder="Kosong jika belum ditetapkan" />
           <label>Lead time produksi (hari)</label><input type="number" min="0" step="1" value={p.lead_time_hari} onChange={(e) => setP((v) => ({ ...v, lead_time_hari: e.target.value }))} placeholder="Gunakan data tervalidasi / SOP" />
           <label>Buffer waktu (hari)</label><input type="number" min="0" step="1" value={p.buffer_hari} onChange={(e) => setP((v) => ({ ...v, buffer_hari: e.target.value }))} />
+          {(p.jenis === "JS" || p.jenis === "JWA") && <fieldset>
+            <legend>Prasyarat keselamatan kimia (wajib untuk JS/JWA)</legend>
+            <label><input type="checkbox" checked={p.operator_terlatih} onChange={(e) => setP((v) => ({ ...v, operator_terlatih: e.target.checked }))} /> Operator sudah terlatih</label>
+            <label><input type="checkbox" checked={p.sop_kimia_terverifikasi} onChange={(e) => setP((v) => ({ ...v, sop_kimia_terverifikasi: e.target.checked }))} /> SOP keselamatan kimia sudah diverifikasi</label>
+            <label><input type="checkbox" checked={p.sds_tersedia} onChange={(e) => setP((v) => ({ ...v, sds_tersedia: e.target.checked }))} /> SDS bahan tersedia dan dipahami operator</label>
+            <p className="muted">Sistem akan menolak konfirmasi rencana produksi JS/JWA jika ketiga prasyarat ini belum dicentang.</p>
+          </fieldset>}
           <label>Catatan kebijakan</label><textarea value={p.catatan} onChange={(e) => setP((v) => ({ ...v, catatan: e.target.value }))} />
           <button disabled={busy}>{busy ? "Menyimpan…" : "Simpan kebijakan produksi"}</button>
         </form>
         <h4>Kebijakan aktif</h4>
         {kebijakan.length === 0 ? <p className="muted">Belum ada kebijakan produksi. Buat kebijakan agar sistem dapat menyarankan jadwal produksi.</p> : <table><thead><tr><th>Input/resep</th><th>Target + cadangan</th><th>Ukuran batch</th><th>Lead time</th></tr></thead><tbody>
-          {kebijakan.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.target_stock_liter} + {x.safety_stock_liter} L</td><td>{x.batch_size_liter ?? "Belum diatur"} L</td><td>{x.lead_time_hari ?? "Profil master / belum tersedia"} hari</td></tr>)}
+          {kebijakan.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.target_stock_liter} + {x.safety_stock_liter} L</td><td>{x.batch_size_liter ?? "Belum diatur"} L</td><td>{x.lead_time_hari ?? "Profil master / belum tersedia"} hari<div className="muted">{x.jenis === "JS" || x.jenis === "JWA" ? (x.operator_terlatih && x.sop_kimia_terverifikasi && x.sds_tersedia ? "Prasyarat kimia lengkap" : "Prasyarat kimia belum lengkap") : ""}</div></td></tr>)}
         </tbody></table>}
       </div>
 
