@@ -27,6 +27,9 @@ TOKEN_JAM = 12
 # Admin = email yang terdaftar di env ADMIN_EMAILS (pisahkan dengan koma)
 ADMIN_EMAILS = {e.strip().lower() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()}
 DB_URL = os.getenv("DATABASE_URL", "sqlite:///platformrojokoyo.db")
+# AI assistant is optional; Ollama runs locally when available.
+OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
 
 engine = create_engine(DB_URL, connect_args={"check_same_thread": False} if DB_URL.startswith("sqlite") else {})
 oauth2 = OAuth2PasswordBearer(tokenUrl="auth/login")
@@ -205,6 +208,10 @@ class JadamProductionPolicyIn(SQLModel):
     sop_kimia_terverifikasi: bool = False
     sds_tersedia: bool = False
     catatan: str = Field(default="", max_length=1000)
+
+
+class JadamAssistantIn(SQLModel):
+    pertanyaan: str = Field(min_length=3, max_length=2000)
 
 
 class JadamProductionOrderConfirmIn(SQLModel):
@@ -1550,6 +1557,66 @@ def rencana_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sessi
     if not tanaman:
         raise HTTPException(404, "Data tanaman tidak ditemukan")
     return pastikan_rencana_jadam(session, p, crop_dict(tanaman))
+
+
+@app.post("/proyek/{proyek_id}/jadam/asisten")
+async def asisten_jadam_proyek(
+    proyek_id: int,
+    data: JadamAssistantIn,
+    user: User = Depends(user_aktif),
+    session: Session = Depends(get_session),
+):
+    """AI pendamping berbasis konteks proyek; perhitungan agronomi tetap berasal dari rule engine."""
+    proyek = proyek_milik(session, user, proyek_id)
+    tanaman = session.get(Tanaman, proyek.nama_tanaman)
+    if not tanaman:
+        raise HTTPException(404, "Data tanaman tidak ditemukan")
+    rencana = pastikan_rencana_jadam(session, proyek, crop_dict(tanaman))
+    context = {
+        "proyek": {
+            "nama": proyek.nama,
+            "tanaman": tanaman.nama,
+            "luas_m2": proyek.luas_m2,
+            "tanggal_mulai": proyek.tanggal_mulai.isoformat(),
+            "data_lahan": proyek.data_lahan or {},
+        },
+        "rencana_jadam": rencana,
+    }
+    system_prompt = (
+        "Anda adalah asisten edukasi pertanian organik berorientasi JADAM untuk petani pemula di Indonesia. "
+        "Jawab dalam Bahasa Indonesia sederhana, bertahap, dan praktis. Gunakan hanya konteks proyek yang diberikan "
+        "dan prinsip agronomi umum yang aman. Jangan mengarang dosis, rasio, volume, lama fermentasi, umur simpan, "
+        "efektivitas, atau resep. Jika data belum tersedia, jelaskan data apa yang kurang dan berikan langkah aman "
+        "untuk mengukurnya atau melakukan uji skala kecil. Bedakan persiapan/produksi input dari keputusan aplikasi. "
+        "JS/JHS hanya berdasarkan identifikasi sasaran dan pengamatan; JWA hanya pendamping bila perlu. "
+        "Jangan memberi instruksi pencampuran bahan korosif NaOH/KOH; arahkan ke SOP, SDS, operator terlatih dan APD. "
+        "Jangan menyatakan diagnosis tanaman pasti dari informasi terbatas. Jangan mengklaim telah melakukan tindakan."
+    )
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            response = await client.post(
+                f"{OLLAMA_BASE_URL}/api/chat",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "stream": False,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": "Konteks proyek (data sistem): "
+                         + __import__("json").dumps(context, ensure_ascii=False, default=str)
+                         + "\\n\\nPertanyaan petani: " + data.pertanyaan},
+                    ],
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+            answer = ((payload.get("message") or {}).get("content") or "").strip()
+            if not answer:
+                raise ValueError("Model tidak mengembalikan jawaban")
+            return {"jawaban": answer, "model": OLLAMA_MODEL, "sumber": "ollama_lokal"}
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, f"Ollama mengembalikan status {exc.response.status_code}. Periksa model dan layanan Ollama.")
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, f"Asisten AI tidak dapat dihubungi. Pastikan Ollama aktif dan model {OLLAMA_MODEL} tersedia.")
 
 
 @app.post("/proyek/{proyek_id}/jadam/rencana/refresh")
