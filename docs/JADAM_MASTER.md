@@ -56,6 +56,21 @@ Angka di atas adalah hasil penskalaan paket program referensi, bukan total kebut
 
 Program dalam buku adalah kerangka pengelolaan tanah. Validasi kesesuaian metode, kondisi lahan, kualitas air, tanaman, dan cara aplikasi tetap diperlukan. Kalkulator tidak mengubah angka referensi menjadi jaminan hasil atau rekomendasi pestisida.
 
+## Estimasi referensi semprot daun
+
+Engine menampilkan estimasi terpisah dari program tanah dan dari kebutuhan terkalibrasi:
+
+- JMS foliar: 10–20 L per 500 L larutan akhir.
+- JS: 0,5–2 L per 500 L larutan akhir.
+- JHS: 3–20 L per 500 L larutan akhir.
+- JWA: 3–15 L per 500 L larutan akhir; untuk campuran JMS foliar, acuan khusus JWA adalah 3 L per 500 L.
+
+Untuk estimasi awal luas lahan, platform memakai cakupan ilustratif 500 L larutan akhir untuk sekitar 3.300 m² (sekitar 1.515 L/ha). Volume larutan proyek dihitung proporsional terhadap luas. Ini bukan angka universal: tajuk, jarak tanam, alat, tekanan, dan teknik semprot dapat mengubah kebutuhan. Kalibrasi lapangan harus menggantikan asumsi ini.
+
+Rentang konsentrasi dihitung per aplikasi. Total siklus hanya muncul jika pengguna mengisi frekuensi skenario. JS/JHS tetap berbasis pengamatan dan identifikasi sasaran; JWA adalah pendamping bila perlu. Frekuensi yang diisi tidak mengubahnya menjadi instruksi aplikasi wajib atau jadwal otomatis.
+
+Estimasi ini bersumber dari Youngsang Cho, *JADAM Organic Farming* (2016), hlm. 300–301; cakupan aplikasi dibahas pada hlm. 247–249. Sebelum aplikasi lakukan uji campuran, konsentrasi, dan uji tanda/fitotoksisitas pada sebagian kecil tanaman. JS/NaOH dan JWA/KOH memerlukan SOP, SDS, operator terlatih, serta APD. Platform tidak memberi instruksi pencampuran kimia.
+
 ## Formula perhitungan
 
 - Luas hektare = luas proyek (m²) / 10.000.
