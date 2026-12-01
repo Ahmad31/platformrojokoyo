@@ -1171,7 +1171,7 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
     profil, _ = konfigurasi_jadam(session)
 
     # Ambil kebutuhan terjadwal yang benar-benar memiliki kuantitas terhitung.
-    kebutuhan_kode: dict[str, float] = {}
+    permintaan_kode: dict[str, list[tuple[date, float]]] = {}
     tanggal_kebutuhan_kode: dict[str, date] = {}
     proyek_kebutuhan: dict[str, set[str]] = {}
     belum_terhitung: dict[str, set[str]] = {}
@@ -1189,13 +1189,22 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
                     continue
                 total = fase.get("total_konsentrat_liter")
                 tanggal = fase.get("tanggal_penggunaan_pertama")
+                jumlah_aplikasi = fase.get("jumlah_aplikasi_terjadwal")
+                per_aplikasi = fase.get("konsentrat_per_aplikasi_liter")
                 if total is None or not tanggal:
                     belum_terhitung.setdefault(kode, set()).add(proyek.nama)
                     continue
-                kebutuhan_kode[kode] = kebutuhan_kode.get(kode, 0.0) + float(total)
-                tgl = date.fromisoformat(tanggal)
-                if kode not in tanggal_kebutuhan_kode or tgl < tanggal_kebutuhan_kode[kode]:
-                    tanggal_kebutuhan_kode[kode] = tgl
+                tgl_awal = date.fromisoformat(tanggal)
+                if kode not in tanggal_kebutuhan_kode or tgl_awal < tanggal_kebutuhan_kode[kode]:
+                    tanggal_kebutuhan_kode[kode] = tgl_awal
+                if jumlah_aplikasi is not None and per_aplikasi is not None:
+                    interval = int(fase.get("interval_hari") or 0)
+                    for urutan in range(int(jumlah_aplikasi)):
+                        permintaan_kode.setdefault(kode, []).append(
+                            (tgl_awal + timedelta(days=urutan * interval), float(per_aplikasi))
+                        )
+                else:
+                    permintaan_kode.setdefault(kode, []).append((tgl_awal, float(total)))
                 proyek_kebutuhan.setdefault(kode, set()).add(proyek.nama)
 
     rekomendasi = []
@@ -1214,7 +1223,18 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
             and (b.tanggal_siap or b.perkiraan_siap) is not None
             and (b.tanggal_siap or b.perkiraan_siap) > hari_ini
         )
-        permintaan_terukur = kebutuhan_kode.get(kode, 0.0)
+        # Forecast bertahap: hitung kebutuhan dalam jendela kebijakan mulai dari
+        # tanggal kebutuhan pertama, bukan memproduksi seluruh kebutuhan satu musim di awal.
+        event_kebutuhan = sorted(permintaan_kode.get(kode, []), key=lambda x: x[0])
+        tanggal_awal_forecast = event_kebutuhan[0][0] if event_kebutuhan else None
+        batas_forecast = (
+            tanggal_awal_forecast + timedelta(days=int(policy.horizon_hari) - 1)
+            if tanggal_awal_forecast else None
+        )
+        permintaan_terukur = sum(
+            volume for tanggal_event, volume in event_kebutuhan
+            if batas_forecast is not None and tanggal_event <= batas_forecast
+        )
         # Satu policy generik boleh menerima forecast terukur. Jika beberapa resep
         # aktif untuk satu jenis input, forecast tidak dialokasikan sembarangan.
         jumlah_policy_kode = sum(1 for p in policies if p.jenis == kode)
@@ -1271,6 +1291,7 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
             "volume_produksi_disarankan_liter": volume_produksi,
             "lead_time_hari": lead,
             "buffer_hari": policy.buffer_hari,
+            "horizon_forecast_hari": policy.horizon_hari,
             "tanggal_mulai_produksi": mulai,
             "tanggal_target_siap": target_siap,
             "status": status,
