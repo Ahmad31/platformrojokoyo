@@ -2248,12 +2248,28 @@ def hapus_item(session: Session, user: User, model, item_id: int):
     return {"ok": True}
 
 
+def status_tugas_proyek(tugas: Tugas, proyek: Proyek, hari_ini: date) -> str:
+    """Klasifikasikan tugas; tanggal sebelum proyek dimulai perlu dijadwalkan ulang."""
+    if tugas.selesai:
+        return "selesai"
+    if tugas.tanggal < proyek.tanggal_mulai:
+        return "perlu_penjadwalan_ulang"
+    if tugas.tanggal < hari_ini:
+        return "terlambat"
+    if tugas.tanggal == hari_ini:
+        return "hari_ini"
+    return "terjadwal"
+
+
 @app.get("/proyek/{proyek_id}/ringkasan")
 def ringkasan(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     p = proyek_milik(session, user, proyek_id)
     tugas = pastikan_tugas(session, p)
     hari_ini = date.today()
-    selesai = sum(1 for t in tugas if t.selesai)
+    status_tugas = [status_tugas_proyek(t, p, hari_ini) for t in tugas]
+    selesai = sum(1 for status in status_tugas if status == "selesai")
+    perlu_jadwal_ulang = sum(1 for status in status_tugas if status == "perlu_penjadwalan_ulang")
+    terlambat = sum(1 for status in status_tugas if status == "terlambat")
     per_kat: dict = {}
     for b in session.exec(select(BiayaAktual).where(BiayaAktual.proyek_id == p.id)).all():
         per_kat[b.kategori] = per_kat.get(b.kategori, 0) + b.jumlah
@@ -2264,9 +2280,10 @@ def ringkasan(proyek_id: int, user: User = Depends(user_aktif), session: Session
         estimasi = hitung_estimasi(session, p, tn)["biaya"]["total"]
     return {
         "progress": {"selesai": selesai, "total": len(tugas), "persen": round(selesai / len(tugas) * 100) if tugas else 0},
-        "terlambat": sum(1 for t in tugas if not t.selesai and t.tanggal < hari_ini),
-        "hari_ini": sum(1 for t in tugas if not t.selesai and t.tanggal == hari_ini),
-        "tugas": tugas,
+        "perlu_penjadwalan_ulang": perlu_jadwal_ulang,
+        "terlambat": terlambat,
+        "hari_ini": sum(1 for status in status_tugas if status == "hari_ini"),
+        "tugas": [{**t.model_dump(), "status": status} for t, status in zip(tugas, status_tugas)],
         "biaya": {"aktual": round(aktual), "estimasi": estimasi,
                   "selisih": round(estimasi - aktual) if estimasi is not None else None, "per_kategori": per_kat},
     }
@@ -2343,7 +2360,9 @@ def agenda(user: User = Depends(user_aktif), session: Session = Depends(get_sess
         for t in pastikan_tugas(session, p):
             if t.selesai or t.tanggal > hari_ini + timedelta(days=1):
                 continue
-            status = "terlambat" if t.tanggal < hari_ini else "hari_ini" if t.tanggal == hari_ini else "besok"
+            status = status_tugas_proyek(t, p, hari_ini)
+            if status == "terjadwal":
+                status = "besok"
             hasil.append({"id": t.id, "proyek_id": p.id, "proyek": p.nama, "tanggal": t.tanggal,
                           "fase": t.fase, "deskripsi": t.deskripsi, "status": status})
     return sorted(hasil, key=lambda x: x["tanggal"])
