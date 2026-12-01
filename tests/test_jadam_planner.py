@@ -2,7 +2,13 @@ import unittest
 from datetime import date
 from types import SimpleNamespace
 
-from app.main import (\n    analisis_kelengkapan_lahan, buat_rencana_jadam, hitung_rekomendasi_stok_jadam,\n    susun_rekomendasi_jadwal,\n)
+from app.main import (
+    analisis_kelengkapan_lahan,
+    buat_rencana_jadam,
+    hitung_rekomendasi_stok_jadam,
+    hitung_kebutuhan_produksi_jadam,
+    susun_rekomendasi_jadwal,
+)
 from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
 
 
