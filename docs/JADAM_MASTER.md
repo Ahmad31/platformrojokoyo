@@ -318,3 +318,18 @@ Konfigurasi lingkungan:
 Pastikan Ollama berjalan pada mesin yang dapat diakses oleh proses backend dan model tersedia (misalnya `ollama pull qwen2.5-coder:7b`). Jika backend berjalan di container/mesin berbeda, sesuaikan `OLLAMA_BASE_URL` agar menunjuk ke host Ollama. Asisten tidak tersedia jika Ollama tidak dapat dijangkau; panduan berbasis rule engine tetap dapat digunakan.
 
 Prompt AI membatasi pembuatan dosis/resep/umur simpan tanpa data, melarang instruksi pencampuran NaOH/KOH, dan mengarahkan pengguna ke SOP, SDS, operator terlatih, APD, serta uji skala kecil. Jawaban AI tetap perlu ditinjau dan bukan pengganti validasi agronomi.
+
+
+## Estimasi satu siklus dan checklist per fase
+
+Estimasi kebutuhan input pada pratinjau proyek dan halaman detail mencakup seluruh fase yang dikonfigurasi pada rencana tanaman sampai panen. Total konsentrat hanya tersedia jika volume aplikasi dan rasio konsentrat-air berstatus tervalidasi. Fase berbasis pengamatan dan pendamping tidak ditambahkan sebagai konsumsi terjadwal.
+
+Checklist JADAM disusun per fase:
+- Input terjadwal: tugas mulai persiapan hanya dibuat jika waktu proses master tersedia; tugas pemeriksaan mutu batch dibuat pada tanggal penggunaan yang direncanakan.
+- Input berbasis pengamatan: checklist mengingatkan petani meninjau kebutuhan dan kondisi tanaman. Ini bukan instruksi memproduksi atau mengaplikasikan input.
+- Input pendamping: checklist meminta petani menilai kebutuhan dan kompatibilitas, bukan membuat stok otomatis.
+- Bila waktu proses belum tersedia, sistem tidak mengarang tanggal mulai produksi. Lengkapi parameter waktu proses dari SOP dan pencatatan batch lokal.
+
+Tugas terbuka disinkronkan dengan rencana terbaru. Tugas yang telah selesai dipertahankan sebagai riwayat dan tidak dipindahkan saat master diperbarui.
+
+**Batas biaya:** estimasi biaya input pada model usaha masih memakai pos agregat biaya input per hektare; harga pokok per liter per resep belum menjadi komponen RAB itemized. Pencatatan biaya aktual tersedia pada pelaksanaan proyek, tetapi belum otomatis dikaitkan ke kode input/resep. Karena itu jangan mengubah estimasi volume JADAM menjadi biaya rupiah tanpa harga bahan dan biaya batch yang tercatat.
