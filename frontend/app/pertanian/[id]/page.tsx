@@ -72,7 +72,7 @@ export default function Detail() {
                 {rencanaJadam.input.map((x: any) => <div key={x.kode} style={{ border: "1px solid var(--bd)", borderRadius: 8, padding: 10 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
                     <b>{x.kode} — {x.nama}</b>
-                    <b>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung" : `${x.total_konsentrat_terjadwal_liter} L / siklus`}</b>
+                    <b>{x.total_konsentrat_terjadwal_liter == null ? "Perlu kalibrasi" : `${x.total_konsentrat_terjadwal_liter} L / siklus`}</b>
                   </div>
                   <div className="muted">{x.instruksi}</div>
                   {(x.detail_fase || []).map((fase: any, i: number) => <div key={i} style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--bd)" }}>
@@ -88,6 +88,11 @@ export default function Detail() {
             </div>
           )}
 
+              <h4>Program dasar tanah</h4>
+              {(rencanaJadam.program_dasar_jadam?.program || []).map((program: any) => <div key={program.kode} style={{ marginBottom: 10 }}><b>{program.nama}</b> · {program.jumlah_aplikasi == null ? "Frekuensi belum diatur" : program.jumlah_aplikasi + " kali"}<table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total</th></tr></thead><tbody>{(program.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi} {x.satuan}</td><td>{x.total_siklus == null ? "Atur frekuensi" : x.total_siklus + " " + x.satuan}</td></tr>)}</tbody></table></div>)}
+              <h4>Semprot daun · rentang per aplikasi</h4>
+              <table><thead><tr><th>Input</th><th>Estimasi</th></tr></thead><tbody>{(rencanaJadam.estimasi_referensi_jadam?.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi_min_liter}–{x.per_aplikasi_max_liter} L</td></tr>)}</tbody></table>
+              <p className="muted">Asumsi 500 L/3.300 m². JS/JHS sesuai pengamatan. JWA JMS foliar: {rencanaJadam.estimasi_referensi_jadam?.jwa_khusus_jms_foliar_liter ?? 0} L.</p>
           <Bahan judul="Persiapan pupuk organik" items={a.persiapan.pupuk} />
           <Bahan judul="Persiapan pestisida organik" items={a.persiapan.pestisida} />
           <Bahan judul="Persiapan sebelum olah lahan" items={a.persiapan.lahan} />
