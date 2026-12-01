@@ -8,6 +8,7 @@ from app.main import (
     hitung_rekomendasi_stok_jadam,
     hitung_kebutuhan_produksi_jadam,
     hitung_program_dasar_jadam,
+    hitung_estimasi_referensi_jadam,
     susun_rekomendasi_jadwal,
     tugas_jadam_dari_rencana,
 )
@@ -329,6 +330,31 @@ class JadamBaseProgramCalculatorTests(unittest.TestCase):
         self.assertEqual(basic["jumlah_aplikasi"], 5)
         self.assertAlmostEqual(jms_soil["total_siklus"], 121.212, places=3)
         self.assertAlmostEqual(jlf_basic["total_siklus"], 9.09, places=2)
+
+
+    def test_reference_foliar_ranges_scale_to_200_square_meters(self):
+        result = hitung_estimasi_referensi_jadam(200)
+        self.assertAlmostEqual(result["volume_larutan_asumsi_liter"], 30.303, places=3)
+        jms = next(x for x in result["input"] if x["kode"] == "JMS")
+        js = next(x for x in result["input"] if x["kode"] == "JS")
+        jhs = next(x for x in result["input"] if x["kode"] == "JHS")
+        jwa = next(x for x in result["input"] if x["kode"] == "JWA")
+        self.assertAlmostEqual(jms["per_aplikasi_min_liter"], 0.606, places=3)
+        self.assertAlmostEqual(jms["per_aplikasi_max_liter"], 1.212, places=3)
+        self.assertAlmostEqual(js["per_aplikasi_min_liter"], 0.03, places=2)
+        self.assertAlmostEqual(js["per_aplikasi_max_liter"], 0.121, places=3)
+        self.assertAlmostEqual(jhs["per_aplikasi_max_liter"], 1.212, places=3)
+        self.assertAlmostEqual(jwa["per_aplikasi_max_liter"], 0.909, places=3)
+        self.assertIsNone(js["total_siklus_min_liter"])
+        self.assertAlmostEqual(result["jwa_khusus_jms_foliar_liter"], 0.182, places=3)
+
+    def test_optional_foliar_frequency_calculates_scenario_not_mandatory_use(self):
+        result = hitung_estimasi_referensi_jadam(200, {"JS": 2})
+        js = next(x for x in result["input"] if x["kode"] == "JS")
+        self.assertEqual(js["jumlah_aplikasi"], 2)
+        self.assertAlmostEqual(js["total_siklus_min_liter"], 0.06, places=3)
+        self.assertAlmostEqual(js["total_siklus_max_liter"], 0.242, places=3)
+        self.assertEqual(js["status"], "berdasarkan_pengamatan")
 
 
 if __name__ == "__main__":
