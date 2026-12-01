@@ -133,7 +133,7 @@ export default function PanduanJadam() {
           <thead><tr><th>Input / fase</th><th>Estimasi siklus</th><th>Persiapan</th><th>Status</th></tr></thead>
           <tbody>{(rencana.input || []).flatMap((x: any) => (x.detail_fase || []).map((fase: any, i: number) => <tr key={`${x.kode}-${i}`}>
             <td><b>{x.kode} — {fase.fase}</b><div className="muted">{x.nama}</div></td>
-            <td>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung" : `${x.total_konsentrat_terjadwal_liter} L total terjadwal`}</td>
+            <td>{x.total_konsentrat_terjadwal_liter == null ? "Perlu kalibrasi" : `${x.total_konsentrat_terjadwal_liter} L total terjadwal`}</td>
             <td>{fase.mode === "terjadwal" ? (fase.tanggal_mulai_produksi ? `Mulai ${fmt(fase.tanggal_mulai_produksi)}` : "Waktu proses belum ditentukan") : `Tinjau ${fmt(fase.tanggal_tinjau_kesiapan || fase.tanggal_penggunaan_pertama)}`}</td>
             <td>{fase.mode === "terjadwal" ? "Persiapan dan pemeriksaan batch" : fase.mode === "berdasarkan_pengamatan" ? "Pengamatan; aplikasi sesuai kebutuhan" : "Pendamping bila perlu"}</td>
           </tr>))}</tbody>
@@ -152,6 +152,10 @@ export default function PanduanJadam() {
           </select>
           <label>Basic Additional Fertilizer — jumlah aplikasi sepanjang pertumbuhan</label>
           <input type="number" min="1" max="100" value={basicFrequency} onChange={(e) => { setBasicFrequency(e.target.value); setFrequencySaved(false); }} placeholder="Isi jumlah aplikasi" />
+
+          <h4>Frekuensi semprot daun (opsional)</h4>
+          <p className="muted">Isi sebagai skenario kebutuhan. JS/JHS tetap berdasarkan pengamatan.</p>
+          {(["JMS", "JS", "JHS", "JWA"] as const).map((kode) => <div key={kode} style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: 10, alignItems: "center" }}><label htmlFor={"freq-" + kode}>{kode} · kali/siklus</label><input id={"freq-" + kode} type="number" min="0" max="100" value={sprayFrequency[kode]} onChange={(e) => { setSprayFrequency(old => ({ ...old, [kode]: e.target.value })); setFrequencySaved(false); }} /></div>)}
           <button type="button" disabled={busy || !basicFrequency || Number(basicFrequency) < 1 || Number(basicFrequency) > 100} onClick={async () => {
             setBusy(true); setError(""); setFrequencySaved(false);
             try {
@@ -160,9 +164,6 @@ export default function PanduanJadam() {
             } catch (e: any) { setError(e.message || "Gagal menyimpan frekuensi."); }
             finally { setBusy(false); }
           }}>{busy ? "Menyimpan…" : "Simpan frekuensi & hitung ulang"}</button>
-          <h4>Frekuensi semprot daun (opsional)</h4>
-          <p className="muted">Isi sebagai skenario kebutuhan. JS/JHS tetap berdasarkan pengamatan.</p>
-          {(["JMS", "JS", "JHS", "JWA"] as const).map((kode) => <div key={kode} style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: 10, alignItems: "center" }}><label htmlFor={"freq-" + kode}>{kode} · kali/siklus</label><input id={"freq-" + kode} type="number" min="0" max="100" value={sprayFrequency[kode]} onChange={(e) => { setSprayFrequency(old => ({ ...old, [kode]: e.target.value })); setFrequencySaved(false); }} /></div>)}
           {frequencySaved && <p className="muted">Frekuensi tersimpan.</p>}
         </div>
         {(rencana.program_dasar_jadam?.program || []).map((program: any) => (
