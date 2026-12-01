@@ -72,6 +72,38 @@ class JadamBatchPusat(SQLModel, table=True):
     dibuat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class JadamProductionPolicy(SQLModel, table=True):
+    """Parameter stok target dan produksi per input serta varian resep."""
+    __table_args__ = (UniqueConstraint("user_id", "jenis", "resep_key"),)
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    jenis: str = Field(index=True)
+    resep_key: str = ""
+    target_stock_liter: float = Field(default=0, ge=0)
+    safety_stock_liter: float = Field(default=0, ge=0)
+    batch_size_liter: Optional[float] = Field(default=None, gt=0)
+    lead_time_hari: Optional[int] = Field(default=None, ge=0)
+    buffer_hari: int = Field(default=1, ge=0)
+    aktif: bool = True
+    catatan: str = ""
+
+
+class JadamProductionOrder(SQLModel, table=True):
+    """Rencana produksi yang telah dikonfirmasi petani; bukan catatan batch aktual."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    jenis: str = Field(index=True)
+    resep_key: str = ""
+    volume_rencana_liter: float = Field(gt=0)
+    jumlah_batch: int = Field(default=1, ge=1)
+    tanggal_mulai_rencana: date
+    tanggal_target_siap: Optional[date] = None
+    status: str = "dikonfirmasi"
+    alasan: str = ""
+    catatan: str = ""
+    dibuat: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
 class Tanaman(SQLModel, table=True):
     """Data master tanaman. Field sisanya disimpan fleksibel sebagai JSON."""
     kunci: str = Field(primary_key=True)
@@ -143,6 +175,29 @@ class JadamBatchPusatIn(SQLModel):
     batas_pakai: Optional[date] = None
     status_mutu: Literal["belum_diperiksa", "layak", "tidak_layak"] = "belum_diperiksa"
     kondisi_simpan: str = Field(default="", max_length=300)
+    catatan: str = Field(default="", max_length=1000)
+
+
+class JadamProductionPolicyIn(SQLModel):
+    jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
+    resep_key: str = Field(default="", max_length=100)
+    target_stock_liter: float = Field(default=0, ge=0)
+    safety_stock_liter: float = Field(default=0, ge=0)
+    batch_size_liter: Optional[float] = Field(default=None, gt=0)
+    lead_time_hari: Optional[int] = Field(default=None, ge=0)
+    buffer_hari: int = Field(default=1, ge=0)
+    aktif: bool = True
+    catatan: str = Field(default="", max_length=1000)
+
+
+class JadamProductionOrderConfirmIn(SQLModel):
+    jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
+    resep_key: str = Field(default="", max_length=100)
+    volume_rencana_liter: float = Field(gt=0)
+    jumlah_batch: int = Field(default=1, ge=1)
+    tanggal_mulai_rencana: date
+    tanggal_target_siap: Optional[date] = None
+    alasan: str = Field(default="", max_length=1000)
     catatan: str = Field(default="", max_length=1000)
 
 
@@ -965,6 +1020,199 @@ def tambah_batch_inventori_jadam(data: JadamBatchPusatIn, user: User = Depends(u
     session.commit()
     session.refresh(batch)
     return {"id": batch.id, "jenis": batch.jenis, "nama_batch": batch.nama_batch, "volume_liter": batch.volume_liter, "status_mutu": batch.status_mutu}
+
+
+@app.get("/inventori/jadam/kebijakan")
+def daftar_kebijakan_produksi_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    rows = session.exec(select(JadamProductionPolicy).where(JadamProductionPolicy.user_id == user.id)).all()
+    return [{
+        "id": x.id, "jenis": x.jenis, "resep_key": x.resep_key,
+        "target_stock_liter": x.target_stock_liter, "safety_stock_liter": x.safety_stock_liter,
+        "batch_size_liter": x.batch_size_liter, "lead_time_hari": x.lead_time_hari,
+        "buffer_hari": x.buffer_hari, "aktif": x.aktif, "catatan": x.catatan,
+    } for x in rows]
+
+
+@app.post("/inventori/jadam/kebijakan")
+def simpan_kebijakan_produksi_jadam(data: JadamProductionPolicyIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    if data.jenis in ("JLF", "JHS") and not data.resep_key.strip():
+        raise HTTPException(400, "JLF/JHS wajib memiliki kunci resep/varian agar stok tidak tercampur.")
+    row = session.exec(
+        select(JadamProductionPolicy).where(
+            JadamProductionPolicy.user_id == user.id,
+            JadamProductionPolicy.jenis == data.jenis,
+            JadamProductionPolicy.resep_key == data.resep_key.strip(),
+        )
+    ).first()
+    values = data.model_dump()
+    values["resep_key"] = data.resep_key.strip()
+    if row:
+        for key, value in values.items():
+            setattr(row, key, value)
+    else:
+        row = JadamProductionPolicy(user_id=user.id, **values)
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return {"id": row.id, "jenis": row.jenis, "resep_key": row.resep_key, "ok": True}
+
+
+@app.get("/inventori/jadam/rencana-produksi")
+def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    """Membuat rekomendasi produksi; tidak memulai proses atau membuat batch secara otomatis."""
+    hari_ini = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    proyek_rows = session.exec(select(Proyek).where(Proyek.user_id == user.id)).all()
+    batch_rows = session.exec(select(JadamBatchPusat).where(JadamBatchPusat.user_id == user.id)).all()
+    policies = session.exec(select(JadamProductionPolicy).where(
+        JadamProductionPolicy.user_id == user.id, JadamProductionPolicy.aktif == True
+    )).all()
+    profil, _ = konfigurasi_jadam(session)
+
+    # Ambil kebutuhan terjadwal yang benar-benar memiliki kuantitas terhitung.
+    kebutuhan_kode: dict[str, float] = {}
+    tanggal_kebutuhan_kode: dict[str, date] = {}
+    proyek_kebutuhan: dict[str, set[str]] = {}
+    belum_terhitung: dict[str, set[str]] = {}
+    for proyek in proyek_rows:
+        rencana = session.get(RencanaJadam, proyek.id)
+        for item in ((rencana.data or {}).get("input", []) if rencana else []):
+            kode = item.get("kode")
+            if not kode:
+                continue
+            detail = item.get("detail_fase") or []
+            for fase in detail:
+                if fase.get("mode") != "terjadwal":
+                    if fase.get("mode") == "berdasarkan_pengamatan":
+                        belum_terhitung.setdefault(kode, set()).add(proyek.nama)
+                    continue
+                total = fase.get("total_konsentrat_liter")
+                tanggal = fase.get("tanggal_penggunaan_pertama")
+                if total is None or not tanggal:
+                    belum_terhitung.setdefault(kode, set()).add(proyek.nama)
+                    continue
+                kebutuhan_kode[kode] = kebutuhan_kode.get(kode, 0.0) + float(total)
+                tgl = date.fromisoformat(tanggal)
+                if kode not in tanggal_kebutuhan_kode or tgl < tanggal_kebutuhan_kode[kode]:
+                    tanggal_kebutuhan_kode[kode] = tgl
+                proyek_kebutuhan.setdefault(kode, set()).add(proyek.nama)
+
+    rekomendasi = []
+    for policy in policies:
+        kode, resep = policy.jenis, policy.resep_key
+        cocok = [b for b in batch_rows if b.jenis == kode and b.resep_key == resep]
+        stok_siap = sum(
+            b.volume_liter for b in cocok
+            if b.status_mutu == "layak" and b.tanggal_siap is not None
+            and b.tanggal_siap <= hari_ini
+            and (b.batas_pakai is None or b.batas_pakai >= hari_ini)
+        )
+        pasokan_mendatang = sum(
+            b.volume_liter for b in cocok
+            if b.status_mutu != "tidak_layak"
+            and (b.tanggal_siap or b.perkiraan_siap) is not None
+            and (b.tanggal_siap or b.perkiraan_siap) > hari_ini
+        )
+        permintaan_terukur = kebutuhan_kode.get(kode, 0.0)
+        # Satu policy generik boleh menerima forecast terukur. Jika beberapa resep
+        # aktif untuk satu jenis input, forecast tidak dialokasikan sembarangan.
+        jumlah_policy_kode = sum(1 for p in policies if p.jenis == kode)
+        forecast_dapat_dialokasikan = jumlah_policy_kode == 1
+        forecast = permintaan_terukur if forecast_dapat_dialokasikan else 0.0
+        target = max(float(policy.target_stock_liter or 0), forecast) + float(policy.safety_stock_liter or 0)
+        tersedia_proyeksi = stok_siap + pasokan_mendatang
+        kekurangan = max(0.0, target - tersedia_proyeksi)
+        batch_size = policy.batch_size_liter
+        jumlah_batch = math.ceil(kekurangan / batch_size) if kekurangan > 0 and batch_size else None
+        volume_produksi = round(jumlah_batch * batch_size, 3) if jumlah_batch else 0.0
+        lead = policy.lead_time_hari
+        if lead is None:
+            lead = (profil.get(kode) or {}).get("waktu_proses_hari_max")
+        tanggal_pakai = tanggal_kebutuhan_kode.get(kode)
+        if tanggal_pakai is None and kekurangan > 0 and lead is not None:
+            tanggal_pakai = hari_ini + timedelta(days=int(lead) + int(policy.buffer_hari))
+        mulai = (
+            max(hari_ini, tanggal_pakai - timedelta(days=int(lead) + int(policy.buffer_hari))).isoformat()
+            if tanggal_pakai is not None and lead is not None else None
+        )
+        target_siap = tanggal_pakai.isoformat() if tanggal_pakai else None
+        if jumlah_policy_kode > 1 and permintaan_terukur > 0:
+            status = "forecast_perlu_pemetaan_resep"
+        elif kekurangan <= 0:
+            status = "stok_diproyeksikan_cukup"
+        elif not batch_size:
+            status = "ukuran_batch_belum_dikonfigurasi"
+        elif lead is None:
+            status = "lead_time_belum_dikonfigurasi"
+        else:
+            status = "siap_dikonfirmasi"
+        if kode in ("JLF", "JHS") and not resep:
+            status = "resep_wajib_dibedakan"
+        rekomendasi.append({
+            "jenis": kode, "resep_key": resep,
+            "stok_siap_liter": round(stok_siap, 3),
+            "pasokan_mendatang_liter": round(pasokan_mendatang, 3),
+            "kebutuhan_terukur_siklus_liter": round(forecast, 3),
+            "target_plus_cadangan_liter": round(target, 3),
+            "kekurangan_liter": round(kekurangan, 3),
+            "batch_size_liter": batch_size,
+            "jumlah_batch_disarankan": jumlah_batch,
+            "volume_produksi_disarankan_liter": volume_produksi,
+            "lead_time_hari": lead,
+            "buffer_hari": policy.buffer_hari,
+            "tanggal_mulai_produksi": mulai,
+            "tanggal_target_siap": target_siap,
+            "status": status,
+            "proyek_terkait": sorted(proyek_kebutuhan.get(kode, set())),
+            "proyek_belum_terhitung": sorted(belum_terhitung.get(kode, set())),
+            "dasar": (
+                "Forecast kuantitatif hanya dari fase terjadwal yang telah memiliki kalibrasi. Input berbasis pengamatan menggunakan target stok/cadangan yang dikonfigurasi petani; ini bukan rekomendasi untuk langsung menyemprot."
+            ),
+        })
+    return {
+        "tanggal_analisis": hari_ini.isoformat(),
+        "jumlah_proyek": len(proyek_rows),
+        "rekomendasi": rekomendasi,
+        "catatan": "Kebutuhan JLF/JHS harus dipisahkan berdasarkan resep/varian. Batch hanya dihitung jika kode dan resep cocok. Perkiraan batch masa depan adalah pasokan proyeksi, bukan stok siap. Semua saran memerlukan konfirmasi petani.",
+    }
+
+
+@app.post("/inventori/jadam/rencana-produksi/konfirmasi")
+def konfirmasi_rencana_produksi_jadam(data: JadamProductionOrderConfirmIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    if data.jenis in ("JLF", "JHS") and not data.resep_key.strip():
+        raise HTTPException(400, "JLF/JHS wajib memiliki kunci resep/varian.")
+    policy = session.exec(select(JadamProductionPolicy).where(
+        JadamProductionPolicy.user_id == user.id,
+        JadamProductionPolicy.jenis == data.jenis,
+        JadamProductionPolicy.resep_key == data.resep_key.strip(),
+        JadamProductionPolicy.aktif == True,
+    )).first()
+    if not policy:
+        raise HTTPException(400, "Buat dan aktifkan kebijakan produksi untuk input/resep ini terlebih dahulu.")
+    order = JadamProductionOrder(
+        user_id=user.id, jenis=data.jenis, resep_key=data.resep_key.strip(),
+        volume_rencana_liter=data.volume_rencana_liter, jumlah_batch=data.jumlah_batch,
+        tanggal_mulai_rencana=data.tanggal_mulai_rencana,
+        tanggal_target_siap=data.tanggal_target_siap,
+        alasan=data.alasan, catatan=data.catatan,
+    )
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    return {"id": order.id, "status": order.status, "ok": True}
+
+
+@app.get("/inventori/jadam/rencana-produksi/daftar")
+def daftar_rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    rows = session.exec(select(JadamProductionOrder).where(
+        JadamProductionOrder.user_id == user.id
+    ).order_by(JadamProductionOrder.tanggal_mulai_rencana)).all()
+    return [{
+        "id": x.id, "jenis": x.jenis, "resep_key": x.resep_key,
+        "volume_rencana_liter": x.volume_rencana_liter, "jumlah_batch": x.jumlah_batch,
+        "tanggal_mulai_rencana": x.tanggal_mulai_rencana.isoformat(),
+        "tanggal_target_siap": x.tanggal_target_siap.isoformat() if x.tanggal_target_siap else None,
+        "status": x.status, "alasan": x.alasan, "catatan": x.catatan,
+    } for x in rows]
 
 
 @app.get("/inventori/jadam/proyeksi")
