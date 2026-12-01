@@ -2024,7 +2024,13 @@ def pastikan_tugas(session: Session, p: Proyek, reset: bool = False) -> list:
 
         for tugas in existing:
             fase = tugas.fase.strip().lower()
-            is_jadam_phase = fase in ("produksi input jadam", "pemeriksaan input jadam")
+            is_jadam_phase = fase in (
+                "produksi input jadam",
+                "pemeriksaan input jadam",
+                "persiapan input jadam",
+                "pemantauan kebutuhan jadam",
+                "pemeriksaan pendamping jadam",
+            )
             is_generated = tugas.deskripsi.startswith((
                 "Mulai persiapan input JADAM ",
                 "Periksa kesiapan dan mutu batch ",
