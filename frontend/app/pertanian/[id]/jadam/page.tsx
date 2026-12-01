@@ -25,6 +25,10 @@ export default function PanduanJadam() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [aiError, setAiError] = useState("");
+  const [soilFrequency, setSoilFrequency] = useState(3);
+  const [basicFrequency, setBasicFrequency] = useState("");
+  const [frequencySaved, setFrequencySaved] = useState(false);
+
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,7 +37,13 @@ export default function PanduanJadam() {
         api<any>(`/proyek/${id}/jadam/rencana`),
         api<any>(`/proyek/${id}/analisis`),
       ]);
-      setRencana(rp); setAnalisis(ap); setError("");
+      setRencana(rp); setAnalisis(ap);
+      const programs = rp.program_dasar_jadam?.program || [];
+      const soil = programs.find((x: any) => x.kode === "soil_foundation");
+      const basic = programs.find((x: any) => x.kode === "basic_additional");
+      setSoilFrequency(soil?.jumlah_aplikasi ?? 3);
+      setBasicFrequency(basic?.jumlah_aplikasi != null ? String(basic.jumlah_aplikasi) : "");
+      setError("");
     } catch (e: any) { setError(e.message || "Gagal memuat panduan proyek."); }
     finally { setLoading(false); }
   }, [id]);
@@ -127,6 +137,40 @@ export default function PanduanJadam() {
         </table></div>
         <p className="muted">{rencana.dasar_perhitungan}</p>
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await api(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" }); await load(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Perbarui perhitungan dari data master</button>
+      </div>
+
+      <div className="card">
+        <h3>Kalkulator program dasar JADAM</h3>
+        <p className="muted">Acuan: JADAM Organic Farming, Youngsang Cho (2016), hlm. 214–217. Formula tanah diturunkan proporsional dari luas referensi 3.300 m². Frekuensi Soil Foundation mengikuti rentang 3–4 kali yang disebut dalam program; frekuensi Basic Additional harus Anda tentukan karena buku tidak menetapkan angka universal.</p>
+        <div style={{ display: "grid", gap: 10, maxWidth: 420 }}>
+          <label>Pengulangan Soil Foundation Builder (3–4 kali)</label>
+          <select value={soilFrequency} onChange={(e) => { setSoilFrequency(Number(e.target.value)); setFrequencySaved(false); }}>
+            <option value={3}>3 kali</option><option value={4}>4 kali</option>
+          </select>
+          <label>Basic Additional Fertilizer — jumlah aplikasi sepanjang pertumbuhan</label>
+          <input type="number" min="1" max="100" value={basicFrequency} onChange={(e) => { setBasicFrequency(e.target.value); setFrequencySaved(false); }} placeholder="Isi jumlah aplikasi" />
+          <button type="button" disabled={busy || !basicFrequency || Number(basicFrequency) < 1 || Number(basicFrequency) > 100} onClick={async () => {
+            setBusy(true); setError(""); setFrequencySaved(false);
+            try {
+              await api("/proyek/" + id + "/jadam/program-dasar", { method: "POST", body: JSON.stringify({ soil_foundation: soilFrequency, basic_additional: Number(basicFrequency) }) });
+              await load(); setFrequencySaved(true);
+            } catch (e: any) { setError(e.message || "Gagal menyimpan frekuensi."); }
+            finally { setBusy(false); }
+          }}>{busy ? "Menyimpan…" : "Simpan frekuensi & hitung ulang"}</button>
+          {frequencySaved && <p className="muted">Frekuensi tersimpan pada rencana proyek.</p>}
+        </div>
+        {(rencana.program_dasar_jadam?.program || []).map((program: any) => (
+          <div key={program.kode} style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--bd)" }}>
+            <b>{program.nama}</b> — {program.fase}
+            <p className="muted">Jumlah aplikasi: {program.jumlah_aplikasi == null ? "Belum diatur" : program.jumlah_aplikasi + " kali"}. {program.catatan}</p>
+            <div style={{ overflowX: "auto" }}><table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total sesuai frekuensi</th></tr></thead><tbody>
+              {(program.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi} {x.satuan}</td><td>{x.total_siklus == null ? "Atur frekuensi dahulu" : x.total_siklus + " " + x.satuan}</td></tr>)}
+            </tbody></table></div>
+          </div>
+        ))}
+        <p className="muted">{rencana.program_dasar_jadam?.rumus}</p>
+        <p className="muted">{rencana.program_dasar_jadam?.catatan_skala}</p>
+        <a href={rencana.program_dasar_jadam?.sumber_url || "https://en.jadam.kr/"} target="_blank" rel="noreferrer">Referensi resmi JADAM / materi penerbit</a>
       </div>
 
       <div className="card">
