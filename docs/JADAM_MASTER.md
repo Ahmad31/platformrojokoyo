@@ -246,6 +246,7 @@ Tabel `JadamProductionPolicy` menyimpan:
 - `batch_size_liter`: ukuran batch yang ditetapkan pengguna dari kapasitas wadah dan SOP aktual.
 - `lead_time_hari`: waktu proses yang ditetapkan/ditinjau pengguna; bila kosong, engine hanya memakai lead time master jika tersedia.
 - `buffer_hari`: buffer waktu operasional.
+- `horizon_hari`: jendela forecast mulai dari kebutuhan terjadwal terdekat (default 30 hari). Engine tidak mendorong produksi seluruh kebutuhan satu musim pada awal siklus; kebutuhan di luar horizon akan muncul ketika jendela bergeser/forecast diperbarui.
 - Untuk JS/JWA: konfirmasi produksi diblokir kecuali operator terlatih, SOP kimia terverifikasi, dan SDS tersedia.
 
 JLF dan JHS wajib dibedakan berdasarkan `resep_key`. Varian JLF dari bahan baku berbeda dan JHS dari herbal berbeda tidak boleh digabung sebagai stok homogen.
@@ -253,6 +254,7 @@ JLF dan JHS wajib dibedakan berdasarkan `resep_key`. Varian JLF dari bahan baku 
 ### Formula
 
 ```text
+kebutuhan_terukur = kebutuhan terjadwal dalam horizon forecast
 target = max(target_stok, kebutuhan_terukur) + safety_stock
 tersedia_proyeksi = stok_siap + pasokan_batch_mendatang
 kekurangan = max(0, target - tersedia_proyeksi)
