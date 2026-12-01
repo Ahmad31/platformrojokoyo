@@ -2255,8 +2255,18 @@ def jadwalkan_tugas_awal_proyek(tugas: list[Tugas], proyek: Proyek) -> bool:
         return False
 
     pemantauan = [t for t in awal if "pemantauan kebutuhan jadam" in t.fase.lower()]
-    persiapan_lahan = [t for t in awal if "persiapan lahan" in t.fase.lower()]
-    lainnya = [t for t in awal if t not in pemantauan and t not in persiapan_lahan]
+    pemantauan_ids = {t.id for t in pemantauan}
+    # Persiapan lahan pada hari pertama ikut digeser agar pemeriksaan awal
+    # JADAM tidak bertumpuk dengan pekerjaan fisik lahan.
+    persiapan_lahan = [
+        t for t in tugas
+        if not t.selesai and "persiapan lahan" in t.fase.lower()
+        and t.tanggal <= proyek.tanggal_mulai
+    ]
+    lainnya = [
+        t for t in awal
+        if t not in pemantauan and t not in persiapan_lahan
+    ]
 
     berubah = False
 
