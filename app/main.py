@@ -1637,6 +1637,11 @@ def proyeksi_inventori_jadam(user: User = Depends(user_aktif), session: Session 
     }
 
 
+class FrekuensiProgramJadamIn(SQLModel):
+    soil_foundation: int = Field(default=3, ge=3, le=4)
+    basic_additional: int = Field(ge=1, le=100)
+
+
 @app.get("/proyek/{proyek_id}/jadam/rencana")
 def rencana_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     p = proyek_milik(session, user, proyek_id)
@@ -1644,6 +1649,32 @@ def rencana_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sessi
     if not tanaman:
         raise HTTPException(404, "Data tanaman tidak ditemukan")
     return pastikan_rencana_jadam(session, p, crop_dict(tanaman))
+
+
+@app.post("/proyek/{proyek_id}/jadam/program-dasar")
+def ubah_frekuensi_program_dasar_jadam(
+    proyek_id: int, data: FrekuensiProgramJadamIn,
+    user: User = Depends(user_aktif), session: Session = Depends(get_session)
+):
+    p = proyek_milik(session, user, proyek_id)
+    row = session.get(RencanaJadam, p.id)
+    if not row:
+        tanaman = session.get(Tanaman, p.nama_tanaman)
+        if not tanaman:
+            raise HTTPException(404, "Data tanaman tidak ditemukan")
+        profil, kalibrasi = konfigurasi_jadam(session)
+        row = RencanaJadam(proyek_id=p.id, data=buat_rencana_jadam(p, crop_dict(tanaman), profil, kalibrasi))
+    frekuensi = {
+        "soil_foundation": data.soil_foundation,
+        "basic_additional": data.basic_additional,
+    }
+    row.data = {
+        **row.data,
+        "program_dasar_jadam": hitung_program_dasar_jadam(p.luas_m2, frekuensi)
+    }
+    session.add(row)
+    session.commit()
+    return row.data["program_dasar_jadam"]
 
 
 @app.post("/proyek/{proyek_id}/jadam/asisten")
