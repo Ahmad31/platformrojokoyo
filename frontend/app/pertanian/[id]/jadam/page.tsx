@@ -128,7 +128,7 @@ export default function PanduanJadam() {
 
       <div className="card">
         <h3>Estimasi kebutuhan input satu siklus</h3>
-        <p className="muted">Perhitungan mencakup seluruh fase dalam rencana sampai panen. Angka hanya ditampilkan jika volume aplikasi dan rasio telah tervalidasi. Fase kondisional menjadi pengingat pengamatan, bukan kebutuhan aplikasi otomatis.</p>
+        <p className="muted">Estimasi terkalibrasi per fase. Input kondisional mengikuti hasil pengamatan.</p>
         <div style={{ overflowX: "auto" }}><table>
           <thead><tr><th>Input / fase</th><th>Estimasi siklus</th><th>Persiapan</th><th>Status</th></tr></thead>
           <tbody>{(rencana.input || []).flatMap((x: any) => (x.detail_fase || []).map((fase: any, i: number) => <tr key={`${x.kode}-${i}`}>
@@ -144,7 +144,7 @@ export default function PanduanJadam() {
 
       <div className="card">
         <h3>Kalkulator program dasar JADAM</h3>
-        <p className="muted">Acuan: JADAM Organic Farming, Youngsang Cho (2016), hlm. 214–217. Formula tanah diturunkan proporsional dari luas referensi 3.300 m². Frekuensi Soil Foundation mengikuti rentang 3–4 kali yang disebut dalam program; frekuensi Basic Additional harus Anda tentukan karena buku tidak menetapkan angka universal.</p>
+        <p className="muted">Acuan JADAM, diskalakan sesuai luas proyek. Atur frekuensi aplikasi untuk menghitung total.</p>
         <div style={{ display: "grid", gap: 10, maxWidth: 420 }}>
           <label>Pengulangan Soil Foundation Builder (3–4 kali)</label>
           <select value={soilFrequency} onChange={(e) => { setSoilFrequency(Number(e.target.value)); setFrequencySaved(false); }}>
@@ -169,7 +169,7 @@ export default function PanduanJadam() {
         {(rencana.program_dasar_jadam?.program || []).map((program: any) => (
           <div key={program.kode} style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--bd)" }}>
             <b>{program.nama}</b> — {program.fase}
-            <p className="muted">Jumlah aplikasi: {program.jumlah_aplikasi == null ? "Belum diatur" : program.jumlah_aplikasi + " kali"}. {program.catatan}</p>
+            <p className="muted">Jumlah: {program.jumlah_aplikasi == null ? "Belum diatur" : program.jumlah_aplikasi + " kali"}</p>
             <div style={{ overflowX: "auto" }}><table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total sesuai frekuensi</th></tr></thead><tbody>
               {(program.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi} {x.satuan}</td><td>{x.total_siklus == null ? "Atur frekuensi dahulu" : x.total_siklus + " " + x.satuan}</td></tr>)}
             </tbody></table></div>
@@ -183,7 +183,7 @@ export default function PanduanJadam() {
           </tbody></table>
           <p className="muted">JWA untuk campuran JMS foliar: {rencana.estimasi_referensi_jadam?.jwa_khusus_jms_foliar_liter ?? 0} L per aplikasi.</p>
         </details>
-        <p className="muted">{rencana.program_dasar_jadam?.rumus}</p>
+        
         <a href="https://en.jadam.kr/" target="_blank" rel="noreferrer">Referensi JADAM</a>
       </div>
 
