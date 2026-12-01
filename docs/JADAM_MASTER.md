@@ -292,3 +292,29 @@ Jika ukuran batch atau lead time belum diketahui, sistem menampilkan kekurangan 
 - Batch dari order yang lolos pemeriksaan mengubah order menjadi `selesai`; batch yang dinyatakan tidak layak mengubah order menjadi `gagal_qc`.
 - Tombol UI hanya membantu pencatatan. Tanggung jawab pemeriksaan mutu tetap pada operator; klik tombol bukan bukti otomatis bahwa batch aman atau efektif.
 - Migrasi SQLite menambahkan kolom `production_order_id` pada tabel batch pusat versi awal dan indeks unik agar satu order tidak menghasilkan batch ganda.
+
+
+## Panduan Kegiatan JADAM untuk petani
+
+Halaman utama proyek `/pertanian/{id}/jadam` adalah panduan operasional untuk petani. Halaman teknis lama dipindahkan ke `/pertanian/{id}/jadam/manajemen`.
+
+Panduan proyek menampilkan:
+- kegiatan JADAM/budidaya dari kalender tanaman;
+- tanggal persiapan produksi jika lead time master tersedia;
+- pengingat pemeriksaan kesiapan untuk input kondisional (bukan instruksi aplikasi);
+- estimasi kebutuhan yang hanya dihitung jika volume aplikasi dan rasio input memiliki dasar tervalidasi;
+- tautan ke pengelolaan stok, batch, pemeriksaan mutu, dan catatan aplikasi.
+
+Input kondisional tetap membutuhkan pengamatan untuk keputusan aplikasi. Pengingat persiapan stok tidak berarti input harus langsung diproduksi atau diaplikasikan. Untuk JLF/JHS, resep harus dipilih per bahan/varian. Jika waktu proses belum tervalidasi, sistem tidak membuat tanggal produksi yang seolah pasti.
+
+## Asisten AI JADAM (opsional, Ollama lokal)
+
+Endpoint `POST /proyek/{proyek_id}/jadam/asisten` menerima pertanyaan petani dan mengirimkannya bersama konteks proyek/rencana ke Ollama. Mesin aturan tetap menjadi sumber perhitungan; AI hanya membantu menjelaskan dan menyusun langkah belajar.
+
+Konfigurasi lingkungan:
+- `OLLAMA_BASE_URL`: default `http://127.0.0.1:11434`.
+- `OLLAMA_MODEL`: default `qwen2.5-coder:7b`.
+
+Pastikan Ollama berjalan pada mesin yang dapat diakses oleh proses backend dan model tersedia (misalnya `ollama pull qwen2.5-coder:7b`). Jika backend berjalan di container/mesin berbeda, sesuaikan `OLLAMA_BASE_URL` agar menunjuk ke host Ollama. Asisten tidak tersedia jika Ollama tidak dapat dijangkau; panduan berbasis rule engine tetap dapat digunakan.
+
+Prompt AI membatasi pembuatan dosis/resep/umur simpan tanpa data, melarang instruksi pencampuran NaOH/KOH, dan mengarahkan pengguna ke SOP, SDS, operator terlatih, APD, serta uji skala kecil. Jawaban AI tetap perlu ditinjau dan bukan pengganti validasi agronomi.
