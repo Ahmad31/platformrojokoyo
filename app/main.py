@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import bcrypt
 import httpx
+import json
 import jwt
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
@@ -1602,7 +1603,7 @@ async def asisten_jadam_proyek(
                     "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": "Konteks proyek (data sistem): "
-                         + __import__("json").dumps(context, ensure_ascii=False, default=str)
+                         + json.dumps(context, ensure_ascii=False, default=str)
                          + "\\n\\nPertanyaan petani: " + data.pertanyaan},
                     ],
                 },
