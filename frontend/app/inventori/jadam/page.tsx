@@ -10,6 +10,9 @@ const hariIni = () => new Date().toLocaleDateString("sv-SE");
 export default function InventoriJadam() {
   const [batch, setBatch] = useState<any[]>([]);
   const [proyeksi, setProyeksi] = useState<any>(null);
+  const [kebijakan, setKebijakan] = useState<any[]>([]);
+  const [rencanaProduksi, setRencanaProduksi] = useState<any>(null);
+  const [orderProduksi, setOrderProduksi] = useState<any[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({
@@ -17,16 +20,62 @@ export default function InventoriJadam() {
     tanggal_produksi: hariIni(), perkiraan_siap: "", tanggal_siap: "",
     batas_pakai: "", status_mutu: "belum_diperiksa", kondisi_simpan: "", catatan: ""
   });
+  const [p, setP] = useState({
+    jenis: "JMS", resep_key: "", target_stock_liter: "0", safety_stock_liter: "0",
+    batch_size_liter: "", lead_time_hari: "", buffer_hari: "1", aktif: true, catatan: ""
+  });
 
   const muat = useCallback(async () => {
     try {
-      const [b, p] = await Promise.all([api<any[]>("/inventori/jadam"), api<any>("/inventori/jadam/proyeksi")]);
-      setBatch(b); setProyeksi(p); setErr("");
+      const [b, pr, policies, recs, orders] = await Promise.all([
+        api<any[]>("/inventori/jadam"),
+        api<any>("/inventori/jadam/proyeksi"),
+        api<any[]>("/inventori/jadam/kebijakan"),
+        api<any>("/inventori/jadam/rencana-produksi"),
+        api<any[]>("/inventori/jadam/rencana-produksi/daftar")
+      ]);
+      setBatch(b); setProyeksi(pr); setKebijakan(policies);
+      setRencanaProduksi(recs); setOrderProduksi(orders); setErr("");
     } catch (e: any) { setErr(e.message); }
   }, []);
   useEffect(() => { muat(); }, [muat]);
 
   const upd = (k: string) => (e: React.ChangeEvent<any>) => setF((old) => ({ ...old, [k]: e.target.value }));
+
+  async function simpanKebijakan(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setErr("");
+    try {
+      await api("/inventori/jadam/kebijakan", { method: "POST", body: JSON.stringify({
+        ...p, target_stock_liter: Number(p.target_stock_liter),
+        safety_stock_liter: Number(p.safety_stock_liter),
+        batch_size_liter: p.batch_size_liter === "" ? null : Number(p.batch_size_liter),
+        lead_time_hari: p.lead_time_hari === "" ? null : Number(p.lead_time_hari),
+        buffer_hari: Number(p.buffer_hari)
+      }) });
+      await muat();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  }
+
+  async function konfirmasiProduksi(x: any) {
+    const volume = Number(x.volume_produksi_disarankan_liter || 0);
+    const start = x.tanggal_mulai_produksi || hariIni();
+    if (!volume || !x.jumlah_batch_disarankan) {
+      setErr("Rekomendasi belum memiliki ukuran batch dan volume yang dapat dikonfirmasi.");
+      return;
+    }
+    setBusy(true); setErr("");
+    try {
+      await api("/inventori/jadam/rencana-produksi/konfirmasi", { method: "POST", body: JSON.stringify({
+        jenis: x.jenis, resep_key: x.resep_key, volume_rencana_liter: volume,
+        jumlah_batch: x.jumlah_batch_disarankan,
+        tanggal_mulai_rencana: start, tanggal_target_siap: x.tanggal_target_siap,
+        alasan: x.dasar, catatan: "Dikonfirmasi dari rekomendasi Production Rule Engine."
+      }) });
+      await muat();
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  }
 
   async function simpan(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr("");
@@ -76,6 +125,47 @@ export default function InventoriJadam() {
         <h4>Proyek dalam perhitungan</h4>
         <ul>{(proyeksi.proyek || []).map((p: any) => <li key={p.proyek_id}>{p.nama} · {p.tanaman} · mulai {p.tanggal_mulai} · {p.jadwal_dikonfirmasi ? "dikonfirmasi" : "belum dikonfirmasi"}</li>)}</ul>
       </div>}
+
+      <div className="card">
+        <h3>Kebijakan produksi per input / resep</h3>
+        <p className="muted">Atur target stok, cadangan, ukuran batch, lead time dan buffer. Angka ini adalah kebijakan operasional milik petani, bukan dosis atau aturan universal JADAM. Untuk JLF dan JHS, resep/varian wajib dipisahkan.</p>
+        <form onSubmit={simpanKebijakan}>
+          <label>Jenis input</label><select value={p.jenis} onChange={(e) => setP((v) => ({ ...v, jenis: e.target.value, resep_key: "" }))}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
+          <label>Kunci resep / varian</label><input value={p.resep_key} onChange={(e) => setP((v) => ({ ...v, resep_key: e.target.value }))} placeholder="Wajib untuk JLF/JHS" />
+          <label>Target stok minimum (liter)</label><input type="number" min="0" step="any" value={p.target_stock_liter} onChange={(e) => setP((v) => ({ ...v, target_stock_liter: e.target.value }))} />
+          <label>Stok cadangan / safety stock (liter)</label><input type="number" min="0" step="any" value={p.safety_stock_liter} onChange={(e) => setP((v) => ({ ...v, safety_stock_liter: e.target.value }))} />
+          <label>Ukuran satu batch produksi (liter)</label><input type="number" min="0.001" step="any" value={p.batch_size_liter} onChange={(e) => setP((v) => ({ ...v, batch_size_liter: e.target.value }))} placeholder="Kosong jika belum ditetapkan" />
+          <label>Lead time produksi (hari)</label><input type="number" min="0" step="1" value={p.lead_time_hari} onChange={(e) => setP((v) => ({ ...v, lead_time_hari: e.target.value }))} placeholder="Gunakan data tervalidasi / SOP" />
+          <label>Buffer waktu (hari)</label><input type="number" min="0" step="1" value={p.buffer_hari} onChange={(e) => setP((v) => ({ ...v, buffer_hari: e.target.value }))} />
+          <label>Catatan kebijakan</label><textarea value={p.catatan} onChange={(e) => setP((v) => ({ ...v, catatan: e.target.value }))} />
+          <button disabled={busy}>{busy ? "Menyimpan…" : "Simpan kebijakan produksi"}</button>
+        </form>
+        <h4>Kebijakan aktif</h4>
+        {kebijakan.length === 0 ? <p className="muted">Belum ada kebijakan produksi. Buat kebijakan agar sistem dapat menyarankan jadwal produksi.</p> : <table><thead><tr><th>Input/resep</th><th>Target + cadangan</th><th>Ukuran batch</th><th>Lead time</th></tr></thead><tbody>
+          {kebijakan.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.target_stock_liter} + {x.safety_stock_liter} L</td><td>{x.batch_size_liter ?? "Belum diatur"} L</td><td>{x.lead_time_hari ?? "Profil master / belum tersedia"} hari</td></tr>)}
+        </tbody></table>}
+      </div>
+
+      <div className="card">
+        <h3>JADAM Production Rule Engine</h3>
+        <p className="muted">Sistem membandingkan forecast terukur, target stok, cadangan, stok layak dan pasokan batch mendatang. Rekomendasi tidak otomatis menjalankan produksi.</p>
+        {!rencanaProduksi || !rencanaProduksi.rekomendasi?.length ? <p className="muted">Belum ada rekomendasi. Tambahkan kebijakan produksi terlebih dahulu.</p> : <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Input/resep</th><th>Stok siap + mendatang</th><th>Target kebutuhan + cadangan</th><th>Produksi disarankan</th><th>Mulai</th><th>Status/aksi</th></tr></thead>
+          <tbody>{rencanaProduksi.rekomendasi.map((x: any, i: number) => <tr key={i}>
+            <td><b>{x.jenis}</b><div className="muted">{x.resep_key || "Umum"}</div></td>
+            <td>{x.stok_siap_liter} + {x.pasokan_mendatang_liter} L</td>
+            <td>{x.target_plus_cadangan_liter} L<div className="muted">Forecast: {x.kebutuhan_terukur_siklus_liter} L</div></td>
+            <td>{x.jumlah_batch_disarankan == null ? "Ukuran batch belum diatur" : `${x.jumlah_batch_disarankan} batch · ${x.volume_produksi_disarankan_liter} L`}</td>
+            <td>{x.tanggal_mulai_produksi || "Lead time belum diatur"}<div className="muted">Target siap: {x.tanggal_target_siap || "Belum ditentukan"}</div></td>
+            <td>{x.status}{x.status === "siap_dikonfirmasi" && <div><button type="button" disabled={busy} onClick={() => konfirmasiProduksi(x)}>Konfirmasi rencana produksi</button></div>}</td>
+          </tr>)}</tbody>
+        </table></div>}
+        <p className="muted">{rencanaProduksi?.catatan}</p>
+        <h4>Rencana produksi yang telah dikonfirmasi</h4>
+        {orderProduksi.length === 0 ? <p className="muted">Belum ada rencana produksi yang dikonfirmasi.</p> : <table><thead><tr><th>Input/resep</th><th>Volume</th><th>Mulai</th><th>Target siap</th><th>Status</th></tr></thead><tbody>
+          {orderProduksi.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.volume_rencana_liter} L · {x.jumlah_batch} batch</td><td>{x.tanggal_mulai_rencana}</td><td>{x.tanggal_target_siap || "Belum ditentukan"}</td><td>{x.status}</td></tr>)}
+        </tbody></table>}
+      </div>
 
       <div className="card">
         <h3>Catat batch produksi di gudang pusat</h3>
