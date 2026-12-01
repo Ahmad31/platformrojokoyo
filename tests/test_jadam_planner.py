@@ -11,8 +11,35 @@ from app.main import (
     hitung_estimasi_referensi_jadam,
     susun_rekomendasi_jadwal,
     tugas_jadam_dari_rencana,
+    status_tugas_proyek,
 )
 from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
+
+
+class TaskScheduleStatusTests(unittest.TestCase):
+    def test_task_before_project_start_needs_rescheduling_not_overdue(self):
+        project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
+        task = SimpleNamespace(tanggal=date(2026, 11, 29), selesai=False)
+        self.assertEqual(
+            status_tugas_proyek(task, project, date(2026, 12, 1)),
+            "perlu_penjadwalan_ulang",
+        )
+
+    def test_task_after_project_start_can_be_overdue(self):
+        project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
+        task = SimpleNamespace(tanggal=date(2026, 12, 2), selesai=False)
+        self.assertEqual(
+            status_tugas_proyek(task, project, date(2026, 12, 3)),
+            "terlambat",
+        )
+
+    def test_completed_task_keeps_completed_status(self):
+        project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
+        task = SimpleNamespace(tanggal=date(2026, 11, 29), selesai=True)
+        self.assertEqual(
+            status_tugas_proyek(task, project, date(2026, 12, 3)),
+            "selesai",
+        )
 
 
 class JadamPlannerTests(unittest.TestCase):
