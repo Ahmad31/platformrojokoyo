@@ -12,6 +12,7 @@ from app.main import (
     susun_rekomendasi_jadwal,
     tugas_jadam_dari_rencana,
     status_tugas_proyek,
+    jadwalkan_tugas_awal_proyek,
 )
 from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
 
@@ -45,6 +46,21 @@ class TaskScheduleStatusTests(unittest.TestCase):
         project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
         monitoring = SimpleNamespace(
             fase="Pemantauan kebutuhan JADAM", tanggal=date(2026, 11, 29),
+            selesai=False, urutan=10,
+        )
+        preparation = SimpleNamespace(
+            fase="Persiapan lahan", tanggal=date(2026, 12, 1),
+            selesai=False, urutan=0,
+        )
+        self.assertTrue(jadwalkan_tugas_awal_proyek([preparation, monitoring], project))
+        self.assertEqual(monitoring.tanggal, date(2026, 12, 1))
+        self.assertEqual(preparation.tanggal, date(2026, 12, 2))
+        self.assertFalse(jadwalkan_tugas_awal_proyek([preparation, monitoring], project))
+
+    def test_monitoring_on_start_day_moves_land_preparation_to_next_day(self):
+        project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
+        monitoring = SimpleNamespace(
+            fase="Pemantauan kebutuhan JADAM", tanggal=date(2026, 12, 1),
             selesai=False, urutan=10,
         )
         preparation = SimpleNamespace(
