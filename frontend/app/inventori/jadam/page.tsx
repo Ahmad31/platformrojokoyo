@@ -171,7 +171,7 @@ export default function InventoriJadam() {
         <p className="muted">{rencanaProduksi?.catatan}</p>
         <h4>Rencana produksi yang telah dikonfirmasi</h4>
         {orderProduksi.length === 0 ? <p className="muted">Belum ada rencana produksi yang dikonfirmasi.</p> : <table><thead><tr><th>Input/resep</th><th>Volume</th><th>Mulai</th><th>Target siap</th><th>Status</th></tr></thead><tbody>
-          {orderProduksi.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.volume_rencana_liter} L · {x.jumlah_batch} batch</td><td>{x.tanggal_mulai_rencana}</td><td>{x.tanggal_target_siap || "Belum ditentukan"}</td><td>{x.status}</td></tr>)}
+          {orderProduksi.map((x) => <tr key={x.id}><td>{x.jenis}<div className="muted">{x.resep_key || "Umum"}</div></td><td>{x.volume_rencana_liter} L · {x.jumlah_batch} batch</td><td>{x.tanggal_mulai_rencana}</td><td>{x.tanggal_target_siap || "Belum ditentukan"}</td><td>{x.status}{x.status === "dikonfirmasi" && <div><button type="button" disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await api(`/inventori/jadam/rencana-produksi/${x.id}/mulai`, { method: "POST" }); await muat(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }}>Mulai produksi & buat batch</button></div>}{x.batch_id ? <div className="muted">Batch #{x.batch_id}</div> : null}</td></tr>)}
         </tbody></table>}
       </div>
 
