@@ -48,14 +48,15 @@ export default function PanduanJadam() {
         const useDate = phase.tanggal_penggunaan_pertama;
         if (!useDate) continue;
         const lead = item.waktu_proses_hari_max ?? phase.waktu_proses_hari_max;
+        const reviewDate = phase.tanggal_tinjau_kesiapan || (useDate && lead != null ? plusDays(useDate, -Number(lead)) : useDate);
         if (phase.mode === "terjadwal") {
-          const productionDate = phase.tanggal_mulai_produksi || (lead != null ? plusDays(useDate, -Number(lead)) : null);
-          result.push({ date: productionDate, title: `Mulai persiapan ${item.kode}`, detail: `${item.nama}. Target penggunaan fase: ${fmt(useDate)}.`, type: "produksi", status: productionDate ? "Tanggal berdasarkan parameter proses master" : "Waktu proses belum ditentukan", code: item.kode });
+          const productionDate = phase.tanggal_mulai_produksi || (useDate && lead != null ? plusDays(useDate, -Number(lead)) : null);
+          result.push({ date: productionDate, title: `Mulai persiapan ${item.kode} — ${phase.fase}`, detail: `${item.nama}. Target penggunaan fase: ${fmt(useDate)}.`, type: "produksi", status: productionDate ? "Tanggal dihitung dari waktu proses master" : "Waktu proses belum ditentukan; tanggal produksi tidak ditebak", code: item.kode });
+          if (useDate) result.push({ date: useDate, title: `Periksa mutu batch ${item.kode} — ${phase.fase}`, detail: "Pastikan batch siap, lolos pemeriksaan, dan masih dalam batas pakai sebelum digunakan.", type: "pemeriksaan", status: "Pemeriksaan aktual tetap diperlukan", code: item.kode });
         } else if (phase.mode === "berdasarkan_pengamatan") {
-          const reviewDate = lead != null ? plusDays(useDate, -Number(lead)) : useDate;
-          result.push({ date: reviewDate, title: `Periksa kesiapan ${item.kode}`, detail: `${item.nama}. Periksa stok dan resep sebelum fase ${phase.fase}. Produksi/aplikasi hanya bila dibutuhkan.`, type: "pengamatan", status: lead != null ? "Pengingat kesiapan, bukan perintah aplikasi" : "Tanggal fase tanaman; waktu produksi belum tervalidasi", code: item.kode });
+          result.push({ date: reviewDate, title: `Tinjau kebutuhan ${item.kode} — ${phase.fase}`, detail: `${item.nama}. Amati tanaman dan identifikasi kebutuhan. Produksi/aplikasi hanya bila hasil pengamatan mendukung.`, type: "pengamatan", status: "Pengingat pengamatan, bukan perintah produksi atau aplikasi", code: item.kode });
         } else if (phase.mode === "pendamping_aplikasi") {
-          result.push({ date: useDate, title: "Tinjau kebutuhan JWA", detail: "JWA hanya dipertimbangkan sebagai pembasah/pendamping bila larutan utama memerlukannya dan campurannya kompatibel.", type: "kondisional", status: "Tidak diproduksi atau diaplikasikan otomatis", code: item.kode });
+          result.push({ date: useDate, title: `Tinjau kebutuhan ${item.kode} — ${phase.fase}`, detail: "Pertimbangkan hanya bila larutan utama memerlukan pembasah dan uji kompatibilitas mendukung.", type: "kondisional", status: "Tidak diproduksi atau diaplikasikan otomatis", code: item.kode });
         }
       }
     }
@@ -100,7 +101,7 @@ export default function PanduanJadam() {
       </div>
 
       <div className="card">
-        <h3>Jadwal persiapan dan kegiatan berikutnya</h3>
+        <h3>Jadwal persiapan input dan kegiatan budidaya</h3>
         <p className="muted">Tanggal produksi ditampilkan jika parameter waktu proses tersedia. Untuk input kondisional, kalender memberi pengingat memeriksa kesiapan, bukan memerintahkan penyemprotan.</p>
         {!upcoming.length ? <p className="muted">Belum ada kegiatan bertanggal di masa mendatang. Perbarui rencana setelah mengubah data master atau tanggal proyek.</p> : (
           <div style={{ display: "grid", gap: 12 }}>
@@ -113,19 +114,16 @@ export default function PanduanJadam() {
       </div>
 
       <div className="card">
-        <h3>Estimasi kebutuhan input untuk proyek ini</h3>
-        <p className="muted">Perhitungan mengikuti luas lahan dan profil tanaman. Jika volume atau resep belum tervalidasi, sistem menjelaskan data yang masih diperlukan dan tidak menampilkan angka seolah-olah pasti.</p>
+        <h3>Estimasi kebutuhan input satu siklus</h3>
+        <p className="muted">Perhitungan mencakup seluruh fase dalam rencana sampai panen. Angka hanya ditampilkan jika volume aplikasi dan rasio telah tervalidasi. Fase kondisional menjadi pengingat pengamatan, bukan kebutuhan aplikasi otomatis.</p>
         <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Input</th><th>Tujuan</th><th>Estimasi</th><th>Langkah berikutnya</th></tr></thead>
-          <tbody>{(rencana.input || []).map((x: any) => {
-            const conditional = ["berdasarkan_pengamatan", "multi_fase", "pendamping_aplikasi"].includes(x.mode);
-            const qty = x.total_konsentrat_terjadwal_liter;
-            return <tr key={x.kode}>
-              <td><b>{x.kode}</b><div className="muted">{x.nama}</div></td><td>{x.fungsi}</td>
-              <td>{qty == null ? "Belum dapat dihitung" : `${qty} L konsentrat terjadwal`}<div className="muted">{x.jumlah_batch_penuh == null ? x.status_resep : `${x.jumlah_batch_penuh} batch acuan · ${x.volume_produksi_batch_penuh_liter} L`}</div></td>
-              <td>{conditional ? "Pantau kebutuhan, identifikasi sasaran, dan cek kesiapan resep/stok." : x.tanggal_mulai_produksi ? `Mulai persiapan ${fmt(x.tanggal_mulai_produksi)}.` : "Kalibrasi volume, rasio, atau waktu proses terlebih dahulu."}</td>
-            </tr>;
-          })}</tbody>
+          <thead><tr><th>Input / fase</th><th>Estimasi siklus</th><th>Persiapan</th><th>Status</th></tr></thead>
+          <tbody>{(rencana.input || []).flatMap((x: any) => (x.detail_fase || []).map((fase: any, i: number) => <tr key={`${x.kode}-${i}`}>
+            <td><b>{x.kode} — {fase.fase}</b><div className="muted">{x.nama}</div></td>
+            <td>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung" : `${x.total_konsentrat_terjadwal_liter} L total terjadwal`}</td>
+            <td>{fase.mode === "terjadwal" ? (fase.tanggal_mulai_produksi ? `Mulai ${fmt(fase.tanggal_mulai_produksi)}` : "Waktu proses belum ditentukan") : `Tinjau ${fmt(fase.tanggal_tinjau_kesiapan || fase.tanggal_penggunaan_pertama)}`}</td>
+            <td>{fase.mode === "terjadwal" ? "Persiapan dan pemeriksaan batch" : fase.mode === "berdasarkan_pengamatan" ? "Pengamatan; aplikasi sesuai kebutuhan" : "Pendamping bila perlu"}</td>
+          </tr>))}</tbody>
         </table></div>
         <p className="muted">{rencana.dasar_perhitungan}</p>
         <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await api(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" }); await load(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Perbarui perhitungan dari data master</button>
