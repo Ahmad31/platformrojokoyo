@@ -41,6 +41,30 @@ class TaskScheduleStatusTests(unittest.TestCase):
             "selesai",
         )
 
+    def test_early_jadam_monitoring_and_land_preparation_are_rescheduled(self):
+        project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
+        monitoring = SimpleNamespace(
+            fase="Pemantauan kebutuhan JADAM", tanggal=date(2026, 11, 29),
+            selesai=False, urutan=10,
+        )
+        preparation = SimpleNamespace(
+            fase="Persiapan lahan", tanggal=date(2026, 12, 1),
+            selesai=False, urutan=0,
+        )
+        self.assertTrue(jadwalkan_tugas_awal_proyek([preparation, monitoring], project))
+        self.assertEqual(monitoring.tanggal, date(2026, 12, 1))
+        self.assertEqual(preparation.tanggal, date(2026, 12, 2))
+        self.assertFalse(jadwalkan_tugas_awal_proyek([preparation, monitoring], project))
+
+    def test_rescheduling_does_not_change_completed_history(self):
+        project = SimpleNamespace(tanggal_mulai=date(2026, 12, 1))
+        completed = SimpleNamespace(
+            fase="Pemantauan kebutuhan JADAM", tanggal=date(2026, 11, 29),
+            selesai=True, urutan=1,
+        )
+        self.assertFalse(jadwalkan_tugas_awal_proyek([completed], project))
+        self.assertEqual(completed.tanggal, date(2026, 11, 29))
+
 
 class JadamPlannerTests(unittest.TestCase):
     def setUp(self):
