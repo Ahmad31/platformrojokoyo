@@ -140,14 +140,24 @@ export default function Pertanian() {
         <p>{rekomendasi.analisis_lahan.data_tersedia.join(" · ") || "Belum ada data tambahan"}</p>
         {rekomendasi.analisis_lahan.data_opsional_belum_tersedia.length > 0 && <p className="muted">Belum tersedia (opsional): {rekomendasi.analisis_lahan.data_opsional_belum_tersedia.join(", ")}.</p>}
         <p className="muted">{rekomendasi.analisis_lahan.catatan}</p>
-        <h4>Rencana input JADAM</h4>
-        <p className="muted">Prediksi berdasarkan aturan tanaman saat ini. Nilai yang belum dikalibrasi tidak akan ditebak.</p>
-        <div style={{ overflowX: "auto" }}><table><thead><tr><th>Input</th><th>Mode</th><th>Kebutuhan siklus</th></tr></thead><tbody>
-          {(rekomendasi.rencana_jadam?.input || []).map((x: any) => <tr key={x.kode}>
-            <td><b>{x.kode}</b></td><td>{x.mode}</td>
-            <td>{x.total_konsentrat_terjadwal_liter == null ? "Belum dapat dihitung / kondisional" : `${x.total_konsentrat_terjadwal_liter} L`}</td>
-          </tr>)}
-        </tbody></table></div>
+        <h4>Estimasi input JADAM — satu siklus sampai panen</h4>
+        <p className="muted">Sistem meninjau seluruh fase budidaya. Angka konsentrat hanya muncul jika volume aplikasi dan rasio sudah tervalidasi. Fase kondisional adalah pengingat pengamatan, bukan instruksi aplikasi.</p>
+        <div style={{ display: "grid", gap: 12 }}>
+          {(rekomendasi.rencana_jadam?.input || []).map((x: any) => <div key={x.kode} style={{ border: "1px solid var(--bd)", borderRadius: 8, padding: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+              <b>{x.kode} — {x.nama}</b>
+              <b>{x.total_konsentrat_terjadwal_liter == null ? "Kuantitas belum dapat dihitung" : `${x.total_konsentrat_terjadwal_liter} L / siklus`}</b>
+            </div>
+            <p className="muted">{x.instruksi}</p>
+            {(x.detail_fase || []).map((fase: any, i: number) => <div key={i} style={{ paddingTop: 8, borderTop: "1px solid var(--bd)" }}>
+              <b>{fase.fase}</b> <span className="muted">· {fase.mode === "terjadwal" ? "Terjadwal" : fase.mode === "berdasarkan_pengamatan" ? "Berdasarkan pengamatan" : "Pendamping bila diperlukan"}</span>
+              <div className="muted">Perkiraan waktu tinjau: {fase.tanggal_tinjau_kesiapan || fase.tanggal_penggunaan_pertama || "Belum ditentukan"}</div>
+              {fase.tanggal_mulai_produksi && <div>Mulai persiapan: <b>{fase.tanggal_mulai_produksi}</b></div>}
+              {fase.total_konsentrat_liter != null && <div>Perkiraan kebutuhan fase: {fase.total_konsentrat_liter} L konsentrat</div>}
+              {fase.mode === "terjadwal" && !fase.tanggal_mulai_produksi && <div className="muted">Waktu proses belum tersedia; tanggal mulai produksi belum bisa ditentukan.</div>}
+            </div>)}
+          </div>)}
+        </div>
         {rekomendasi.jadwal_persiapan_jadam && <div>
           <h4>Persiapan lahan JADAM — JMS</h4>
           {rekomendasi.jadwal_persiapan_jadam.jumlah_aplikasi_referensi_min != null
