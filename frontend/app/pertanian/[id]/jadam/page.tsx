@@ -27,6 +27,7 @@ export default function PanduanJadam() {
   const [aiError, setAiError] = useState("");
   const [soilFrequency, setSoilFrequency] = useState(3);
   const [basicFrequency, setBasicFrequency] = useState("");
+  const [sprayFrequency, setSprayFrequency] = useState({ JMS: "0", JS: "0", JHS: "0", JWA: "0" });
   const [frequencySaved, setFrequencySaved] = useState(false);
 
 
@@ -43,6 +44,8 @@ export default function PanduanJadam() {
       const basic = programs.find((x: any) => x.kode === "basic_additional");
       setSoilFrequency(soil?.jumlah_aplikasi ?? 3);
       setBasicFrequency(basic?.jumlah_aplikasi != null ? String(basic.jumlah_aplikasi) : "");
+      const foliar = rp.estimasi_referensi_jadam?.frekuensi || {};
+      setSprayFrequency({ JMS: String(foliar.JMS ?? 0), JS: String(foliar.JS ?? 0), JHS: String(foliar.JHS ?? 0), JWA: String(foliar.JWA ?? 0) });
       setError("");
     } catch (e: any) { setError(e.message || "Gagal memuat panduan proyek."); }
     finally { setLoading(false); }
@@ -152,12 +155,15 @@ export default function PanduanJadam() {
           <button type="button" disabled={busy || !basicFrequency || Number(basicFrequency) < 1 || Number(basicFrequency) > 100} onClick={async () => {
             setBusy(true); setError(""); setFrequencySaved(false);
             try {
-              await api("/proyek/" + id + "/jadam/program-dasar", { method: "POST", body: JSON.stringify({ soil_foundation: soilFrequency, basic_additional: Number(basicFrequency) }) });
+              await api("/proyek/" + id + "/jadam/program-dasar", { method: "POST", body: JSON.stringify({ soil_foundation: soilFrequency, basic_additional: Number(basicFrequency), semprot_jms: Number(sprayFrequency.JMS), semprot_js: Number(sprayFrequency.JS), semprot_jhs: Number(sprayFrequency.JHS), semprot_jwa: Number(sprayFrequency.JWA) }) });
               await load(); setFrequencySaved(true);
             } catch (e: any) { setError(e.message || "Gagal menyimpan frekuensi."); }
             finally { setBusy(false); }
           }}>{busy ? "Menyimpan…" : "Simpan frekuensi & hitung ulang"}</button>
-          {frequencySaved && <p className="muted">Frekuensi tersimpan pada rencana proyek.</p>}
+          <h4>Frekuensi semprot daun (opsional)</h4>
+          <p className="muted">Isi sebagai skenario kebutuhan. JS/JHS tetap berdasarkan pengamatan.</p>
+          {(["JMS", "JS", "JHS", "JWA"] as const).map((kode) => <div key={kode} style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: 10, alignItems: "center" }}><label htmlFor={"freq-" + kode}>{kode} · kali/siklus</label><input id={"freq-" + kode} type="number" min="0" max="100" value={sprayFrequency[kode]} onChange={(e) => { setSprayFrequency(old => ({ ...old, [kode]: e.target.value })); setFrequencySaved(false); }} /></div>)}
+          {frequencySaved && <p className="muted">Frekuensi tersimpan.</p>}
         </div>
         {(rencana.program_dasar_jadam?.program || []).map((program: any) => (
           <div key={program.kode} style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--bd)" }}>
@@ -168,9 +174,16 @@ export default function PanduanJadam() {
             </tbody></table></div>
           </div>
         ))}
+        <details style={{ marginTop: 12 }}>
+          <summary>Estimasi semprot daun</summary>
+          <p className="muted">Asumsi awal: 500 L larutan akhir untuk sekitar 3.300 m². Sesuaikan dengan tajuk dan kalibrasi alat.</p>
+          <table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total siklus</th></tr></thead><tbody>
+            {(rencana.estimasi_referensi_jadam?.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}<div className="muted">{x.status === "berdasarkan_pengamatan" ? "Pengamatan" : x.status === "pendamping_aplikasi" ? "Pendamping" : "Opsional"}</div></td><td>{x.per_aplikasi_min_liter}–{x.per_aplikasi_max_liter} L</td><td>{x.total_siklus_min_liter == null ? "Belum diatur" : String(x.total_siklus_min_liter) + "–" + String(x.total_siklus_max_liter) + " L"}</td></tr>) }
+          </tbody></table>
+          <p className="muted">JWA untuk campuran JMS foliar: {rencana.estimasi_referensi_jadam?.jwa_khusus_jms_foliar_liter ?? 0} L per aplikasi.</p>
+        </details>
         <p className="muted">{rencana.program_dasar_jadam?.rumus}</p>
-        <p className="muted">{rencana.program_dasar_jadam?.catatan_skala}</p>
-        <a href={rencana.program_dasar_jadam?.sumber_url || "https://en.jadam.kr/"} target="_blank" rel="noreferrer">Referensi resmi JADAM / materi penerbit</a>
+        <a href="https://en.jadam.kr/" target="_blank" rel="noreferrer">Referensi JADAM</a>
       </div>
 
       <div className="card">
