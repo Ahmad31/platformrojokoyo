@@ -85,6 +85,9 @@ class JadamProductionPolicy(SQLModel, table=True):
     lead_time_hari: Optional[int] = Field(default=None, ge=0)
     buffer_hari: int = Field(default=1, ge=0)
     aktif: bool = True
+    operator_terlatih: bool = False
+    sop_kimia_terverifikasi: bool = False
+    sds_tersedia: bool = False
     catatan: str = ""
 
 
@@ -187,6 +190,9 @@ class JadamProductionPolicyIn(SQLModel):
     lead_time_hari: Optional[int] = Field(default=None, ge=0)
     buffer_hari: int = Field(default=1, ge=0)
     aktif: bool = True
+    operator_terlatih: bool = False
+    sop_kimia_terverifikasi: bool = False
+    sds_tersedia: bool = False
     catatan: str = Field(default="", max_length=1000)
 
 
@@ -1029,7 +1035,10 @@ def daftar_kebijakan_produksi_jadam(user: User = Depends(user_aktif), session: S
         "id": x.id, "jenis": x.jenis, "resep_key": x.resep_key,
         "target_stock_liter": x.target_stock_liter, "safety_stock_liter": x.safety_stock_liter,
         "batch_size_liter": x.batch_size_liter, "lead_time_hari": x.lead_time_hari,
-        "buffer_hari": x.buffer_hari, "aktif": x.aktif, "catatan": x.catatan,
+        "buffer_hari": x.buffer_hari, "aktif": x.aktif,
+        "operator_terlatih": x.operator_terlatih,
+        "sop_kimia_terverifikasi": x.sop_kimia_terverifikasi,
+        "sds_tersedia": x.sds_tersedia, "catatan": x.catatan,
     } for x in rows]
 
 
@@ -1188,6 +1197,13 @@ def konfirmasi_rencana_produksi_jadam(data: JadamProductionOrderConfirmIn, user:
     )).first()
     if not policy:
         raise HTTPException(400, "Buat dan aktifkan kebijakan produksi untuk input/resep ini terlebih dahulu.")
+    if data.jenis in ("JS", "JWA") and not (
+        policy.operator_terlatih and policy.sop_kimia_terverifikasi and policy.sds_tersedia
+    ):
+        raise HTTPException(
+            400,
+            "Produksi JS/JWA belum dapat dikonfirmasi: wajib menyatakan operator terlatih, SOP kimia terverifikasi, dan SDS tersedia. NaOH/KOH bersifat korosif.",
+        )
     order = JadamProductionOrder(
         user_id=user.id, jenis=data.jenis, resep_key=data.resep_key.strip(),
         volume_rencana_liter=data.volume_rencana_liter, jumlah_batch=data.jumlah_batch,
