@@ -1142,7 +1142,11 @@ def hitung_kebutuhan_produksi_jadam(
     )
     volume = round(jumlah_batch * float(batch_size), 3) if jumlah_batch is not None else 0.0
     tanggal_pakai = tanggal_kebutuhan
-    if tanggal_pakai is None and kekurangan > 0 and lead_time_hari is not None:
+    if kekurangan > 0 and lead_time_hari is not None and (
+        tanggal_pakai is None or tanggal_pakai <= hari_ini
+    ):
+        # Kebutuhan sudah jatuh tempo: tampilkan target siap realistis dari hari ini,
+        # bukan tanggal target yang sudah lewat.
         tanggal_pakai = hari_ini + timedelta(days=int(lead_time_hari) + int(buffer_hari))
     tanggal_mulai = (
         max(hari_ini, tanggal_pakai - timedelta(days=int(lead_time_hari) + int(buffer_hari))).isoformat()
