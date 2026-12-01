@@ -1067,6 +1067,45 @@ def simpan_kebijakan_produksi_jadam(data: JadamProductionPolicyIn, user: User = 
     return {"id": row.id, "jenis": row.jenis, "resep_key": row.resep_key, "ok": True}
 
 
+def hitung_kebutuhan_produksi_jadam(
+    kebutuhan_terukur: float,
+    stok_siap: float,
+    pasokan_mendatang: float,
+    target_stok: float,
+    safety_stock: float,
+    batch_size: Optional[float],
+    lead_time_hari: Optional[int],
+    buffer_hari: int,
+    tanggal_kebutuhan: Optional[date],
+    hari_ini: date,
+) -> dict:
+    """Perhitungan deterministik; parameter stok/lead time berasal dari kebijakan pengguna."""
+    target = max(float(target_stok or 0), float(kebutuhan_terukur or 0)) + float(safety_stock or 0)
+    tersedia = max(0.0, float(stok_siap or 0)) + max(0.0, float(pasokan_mendatang or 0))
+    kekurangan = max(0.0, target - tersedia)
+    jumlah_batch = (
+        math.ceil(kekurangan / float(batch_size))
+        if kekurangan > 0 and batch_size is not None and float(batch_size) > 0 else None
+    )
+    volume = round(jumlah_batch * float(batch_size), 3) if jumlah_batch is not None else 0.0
+    tanggal_pakai = tanggal_kebutuhan
+    if tanggal_pakai is None and kekurangan > 0 and lead_time_hari is not None:
+        tanggal_pakai = hari_ini + timedelta(days=int(lead_time_hari) + int(buffer_hari))
+    tanggal_mulai = (
+        max(hari_ini, tanggal_pakai - timedelta(days=int(lead_time_hari) + int(buffer_hari))).isoformat()
+        if tanggal_pakai is not None and lead_time_hari is not None else None
+    )
+    return {
+        "target_plus_cadangan_liter": round(target, 3),
+        "tersedia_proyeksi_liter": round(tersedia, 3),
+        "kekurangan_liter": round(kekurangan, 3),
+        "jumlah_batch_disarankan": jumlah_batch,
+        "volume_produksi_disarankan_liter": volume,
+        "tanggal_mulai_produksi": tanggal_mulai,
+        "tanggal_target_siap": tanggal_pakai.isoformat() if tanggal_pakai else None,
+    }
+
+
 @app.get("/inventori/jadam/rencana-produksi")
 def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     """Membuat rekomendasi produksi; tidak memulai proses atau membuat batch secara otomatis."""
@@ -1128,23 +1167,26 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
         jumlah_policy_kode = sum(1 for p in policies if p.jenis == kode)
         forecast_dapat_dialokasikan = jumlah_policy_kode == 1
         forecast = permintaan_terukur if forecast_dapat_dialokasikan else 0.0
-        target = max(float(policy.target_stock_liter or 0), forecast) + float(policy.safety_stock_liter or 0)
-        tersedia_proyeksi = stok_siap + pasokan_mendatang
-        kekurangan = max(0.0, target - tersedia_proyeksi)
-        batch_size = policy.batch_size_liter
-        jumlah_batch = math.ceil(kekurangan / batch_size) if kekurangan > 0 and batch_size else None
-        volume_produksi = round(jumlah_batch * batch_size, 3) if jumlah_batch else 0.0
         lead = policy.lead_time_hari
         if lead is None:
             lead = (profil.get(kode) or {}).get("waktu_proses_hari_max")
-        tanggal_pakai = tanggal_kebutuhan_kode.get(kode)
-        if tanggal_pakai is None and kekurangan > 0 and lead is not None:
-            tanggal_pakai = hari_ini + timedelta(days=int(lead) + int(policy.buffer_hari))
-        mulai = (
-            max(hari_ini, tanggal_pakai - timedelta(days=int(lead) + int(policy.buffer_hari))).isoformat()
-            if tanggal_pakai is not None and lead is not None else None
+        hitung = hitung_kebutuhan_produksi_jadam(
+            kebutuhan_terukur=forecast, stok_siap=stok_siap,
+            pasokan_mendatang=pasokan_mendatang,
+            target_stok=policy.target_stock_liter,
+            safety_stock=policy.safety_stock_liter,
+            batch_size=policy.batch_size_liter,
+            lead_time_hari=lead, buffer_hari=policy.buffer_hari,
+            tanggal_kebutuhan=tanggal_kebutuhan_kode.get(kode),
+            hari_ini=hari_ini,
         )
-        target_siap = tanggal_pakai.isoformat() if tanggal_pakai else None
+        target = hitung["target_plus_cadangan_liter"]
+        kekurangan = hitung["kekurangan_liter"]
+        batch_size = policy.batch_size_liter
+        jumlah_batch = hitung["jumlah_batch_disarankan"]
+        volume_produksi = hitung["volume_produksi_disarankan_liter"]
+        mulai = hitung["tanggal_mulai_produksi"]
+        target_siap = hitung["tanggal_target_siap"]
         if jumlah_policy_kode > 1 and permintaan_terukur > 0:
             status = "forecast_perlu_pemetaan_resep"
         elif kekurangan <= 0:
