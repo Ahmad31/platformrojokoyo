@@ -1381,14 +1381,17 @@ def daftar_rencana_produksi_jadam(user: User = Depends(user_aktif), session: Ses
     rows = session.exec(select(JadamProductionOrder).where(
         JadamProductionOrder.user_id == user.id
     ).order_by(JadamProductionOrder.tanggal_mulai_rencana)).all()
+    batches = session.exec(select(JadamBatchPusat).where(
+        JadamBatchPusat.user_id == user.id
+    )).all()
+    batch_per_order = {b.production_order_id: b.id for b in batches if b.production_order_id is not None}
     return [{
         "id": x.id, "jenis": x.jenis, "resep_key": x.resep_key,
         "volume_rencana_liter": x.volume_rencana_liter, "jumlah_batch": x.jumlah_batch,
         "tanggal_mulai_rencana": x.tanggal_mulai_rencana.isoformat(),
         "tanggal_target_siap": x.tanggal_target_siap.isoformat() if x.tanggal_target_siap else None,
         "status": x.status, "alasan": x.alasan, "catatan": x.catatan,
-        "batch_id": (session.exec(select(JadamBatchPusat).where(JadamBatchPusat.production_order_id == x.id)).first().id
-                     if session.exec(select(JadamBatchPusat).where(JadamBatchPusat.production_order_id == x.id)).first() else None),
+        "batch_id": batch_per_order.get(x.id),
     } for x in rows]
 
 
