@@ -182,6 +182,14 @@ class JadamBatchPusatIn(SQLModel):
     catatan: str = Field(default="", max_length=1000)
 
 
+class JadamBatchPusatUpdateIn(SQLModel):
+    status_mutu: Literal["belum_diperiksa", "layak", "tidak_layak"]
+    tanggal_siap: Optional[date] = None
+    batas_pakai: Optional[date] = None
+    kondisi_simpan: str = Field(default="", max_length=300)
+    catatan: str = Field(default="", max_length=1000)
+
+
 class JadamProductionPolicyIn(SQLModel):
     jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
     resep_key: str = Field(default="", max_length=100)
@@ -1045,6 +1053,31 @@ def tambah_batch_inventori_jadam(data: JadamBatchPusatIn, user: User = Depends(u
     session.commit()
     session.refresh(batch)
     return {"id": batch.id, "jenis": batch.jenis, "nama_batch": batch.nama_batch, "volume_liter": batch.volume_liter, "status_mutu": batch.status_mutu}
+
+
+@app.patch("/inventori/jadam/batch/{batch_id}")
+def periksa_batch_inventori_jadam(batch_id: int, data: JadamBatchPusatUpdateIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    batch = session.get(JadamBatchPusat, batch_id)
+    if not batch or batch.user_id != user.id:
+        raise HTTPException(404, "Batch gudang pusat tidak ditemukan")
+    if data.status_mutu == "layak" and data.tanggal_siap is None:
+        raise HTTPException(400, "Tanggal siap aktual wajib dicatat setelah pemeriksaan mutu.")
+    batch.status_mutu = data.status_mutu
+    batch.tanggal_siap = data.tanggal_siap
+    batch.batas_pakai = data.batas_pakai
+    batch.kondisi_simpan = data.kondisi_simpan
+    batch.catatan = data.catatan
+    session.add(batch)
+    if batch.production_order_id:
+        order = session.get(JadamProductionOrder, batch.production_order_id)
+        if order and data.status_mutu == "layak":
+            order.status = "selesai"
+            session.add(order)
+        elif order and data.status_mutu == "tidak_layak":
+            order.status = "gagal_qc"
+            session.add(order)
+    session.commit()
+    return {"ok": True, "id": batch.id, "status_mutu": batch.status_mutu}
 
 
 @app.get("/inventori/jadam/kebijakan")
