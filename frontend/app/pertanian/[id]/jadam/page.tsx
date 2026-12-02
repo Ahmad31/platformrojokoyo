@@ -49,7 +49,7 @@ export default function PanduanJadam() {
         next[code] = item?.volume_produksi_disarankan_liter != null
           ? String(item.volume_produksi_disarankan_liter) : "";
       }
-      setVolume(prev => ({ ...next, ...prev }));
+      setVolume(next);
       setError("");
     } catch (e: any) {
       setError(e.message || "Gagal memuat persiapan input JADAM.");
