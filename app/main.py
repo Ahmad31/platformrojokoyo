@@ -211,6 +211,10 @@ class JadamProductionPolicyIn(SQLModel):
     catatan: str = Field(default="", max_length=1000)
 
 
+class JadamPersiapanInputIn(SQLModel):
+    target_stok: dict = Field(default_factory=dict)
+
+
 class JadamAssistantIn(SQLModel):
     pertanyaan: str = Field(min_length=3, max_length=2000)
 
@@ -1726,6 +1730,41 @@ def rencana_jadam_proyek(proyek_id: int, user: User = Depends(user_aktif), sessi
     if not tanaman:
         raise HTTPException(404, "Data tanaman tidak ditemukan")
     return pastikan_rencana_jadam(session, p, crop_dict(tanaman))
+
+
+@app.get("/proyek/{proyek_id}/jadam/persiapan")
+def ambil_persiapan_input_jadam(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek = proyek_milik(session, user, proyek_id)
+    row = session.get(RencanaJadam, proyek_id)
+    data = (row.data or {}).get("persiapan_input", {}) if row else {}
+    return {"target_stok": data}
+
+
+@app.put("/proyek/{proyek_id}/jadam/persiapan")
+def simpan_persiapan_input_jadam(
+    proyek_id: int, data: JadamPersiapanInputIn,
+    user: User = Depends(user_aktif), session: Session = Depends(get_session)
+):
+    proyek = proyek_milik(session, user, proyek_id)
+    kode_valid = {"JMS", "JLF", "JS", "JHS", "JWA"}
+    for kode, jumlah in data.target_stok.items():
+        if kode not in kode_valid:
+            raise HTTPException(400, f"Jenis input tidak dikenal: {kode}")
+        if jumlah is not None and (not isinstance(jumlah, (int, float)) or isinstance(jumlah, bool) or jumlah < 0):
+            raise HTTPException(400, f"Target stok {kode} harus angka >= 0 atau null")
+    row = session.get(RencanaJadam, proyek_id)
+    if not row:
+        tanaman = session.get(Tanaman, proyek.nama_tanaman)
+        if not tanaman:
+            raise HTTPException(404, "Data tanaman tidak ditemukan")
+        profil, kalibrasi = konfigurasi_jadam(session)
+        row = RencanaJadam(proyek_id=proyek_id, data=buat_rencana_jadam(proyek, crop_dict(tanaman), profil, kalibrasi))
+    old = (row.data or {}).get("persiapan_input", {})
+    merged = {**old, **{k: (round(float(v), 3) if v is not None else None) for k, v in data.target_stok.items()}}
+    row.data = {**row.data, "persiapan_input": {"target_stok": merged}}
+    session.add(row)
+    session.commit()
+    return {"ok": True, "target_stok": merged}
 
 
 @app.post("/proyek/{proyek_id}/jadam/program-dasar")
