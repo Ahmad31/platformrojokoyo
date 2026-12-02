@@ -15,7 +15,7 @@ from app.main import (
     status_tugas_proyek,
     jadwalkan_tugas_awal_proyek,
 )
-from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN
+from app.master_data import CROPS, JADAM_KALIBRASI_TANAMAN, JADAM_MASTER
 
 
 class TaskScheduleStatusTests(unittest.TestCase):
@@ -364,6 +364,30 @@ class JadamPlannerTests(unittest.TestCase):
         result = hitung_rekomendasi_stok_jadam(plan, [])[0]
         self.assertEqual(result["status"], "belum_dapat_dihitung")
         self.assertIsNone(result["kekurangan_liter"])
+
+    def test_project_plan_always_contains_all_five_jadam_inputs(self):
+        plan = buat_rencana_jadam(self.project, self.crop, JADAM_MASTER, self.calibration)
+        self.assertEqual({x["kode"] for x in plan["input"]}, {"JMS", "JLF", "JS", "JHS", "JWA"})
+        for item in plan["input"]:
+            self.assertTrue(item["detail_fase"])
+        for code in ("JLF", "JS", "JHS", "JWA"):
+            item = next(x for x in plan["input"] if x["kode"] == code)
+            self.assertIsNone(item["total_konsentrat_terjadwal_liter"])
+
+    def test_project_reserve_target_is_used_for_stock_gap_without_fabricating_recipe(self):
+        plan = {"persiapan_input": {"target_stok": {"JS": 8}}, "input": [{
+            "kode": "JS", "nama": "JS",
+            "total_konsentrat_terjadwal_liter": None,
+            "batch_acuan_liter": 10,
+            "bahan_resep": [{"bahan": "Sulfur", "jumlah": 2.5, "satuan": "kg"}],
+            "detail_fase": [],
+        }]}
+        result = hitung_rekomendasi_stok_jadam(plan, [])[0]
+        self.assertEqual(result["kebutuhan_konsentrat_liter"], 8)
+        self.assertEqual(result["target_stok_persiapan_liter"], 8)
+        self.assertEqual(result["kekurangan_liter"], 8)
+        self.assertEqual(result["jumlah_batch_tambahan"], 1)
+        self.assertEqual(result["bahan_produksi_disarankan"][0]["jumlah"], 2.5)
 
     def test_conditional_input_has_no_automatic_total(self):
         self.calibration["cabai_rawit"]["aplikasi"]["JMS"]["mode"] = "berdasarkan_pengamatan"
