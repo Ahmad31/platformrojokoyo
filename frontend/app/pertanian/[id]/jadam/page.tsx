@@ -6,248 +6,197 @@ import { useParams } from "next/navigation";
 import Shell from "../../../../components/Shell";
 import { api } from "../../../../lib/api";
 
+const KODE = ["JMS", "JLF", "JS", "JHS", "JWA"];
 const fmt = (value?: string | null) => value
-  ? new Date(value + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })
+  ? new Date(value + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })
   : "Belum ditentukan";
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 const angka = (v: number) => Number(v || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
+const today = () => new Date().toLocaleDateString("sv-SE");
+const minusHari = (dateText: string, days: number) => {
+  const d = new Date(dateText + "T00:00:00");
+  d.setDate(d.getDate() - days);
+  return d.toLocaleDateString("sv-SE");
+};
 
 export default function PanduanJadam() {
   const { id } = useParams<{ id: string }>();
   const [rencana, setRencana] = useState<any>(null);
-  const [analisis, setAnalisis] = useState<any>(null);
+  const [stok, setStok] = useState<any>(null);
+  const [batch, setBatch] = useState<any[]>([]);
+  const [volume, setVolume] = useState<Record<string, string>>({});
+  const [tanggal, setTanggal] = useState<Record<string, string>>({});
+  const [namaBatch, setNamaBatch] = useState<Record<string, string>>({});
+  const [safety, setSafety] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
-  const [aiError, setAiError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [rp, ap] = await Promise.all([
+      const [rp, rs, bs] = await Promise.all([
         api<any>(`/proyek/${id}/jadam/rencana`),
-        api<any>(`/proyek/${id}/analisis`),
+        api<any>(`/proyek/${id}/jadam/ringkasan-stok`),
+        api<any[]>(`/proyek/${id}/jadam/batch`),
       ]);
-      setRencana(rp);
-      setAnalisis(ap);
+      setRencana(rp); setStok(rs); setBatch(bs);
+      const next: Record<string, string> = {};
+      for (const code of KODE) {
+        const item = (rs.per_input || []).find((x: any) => x.kode === code);
+        next[code] = item?.volume_produksi_disarankan_liter != null
+          ? String(item.volume_produksi_disarankan_liter) : "";
+      }
+      setVolume(prev => ({ ...next, ...prev }));
       setError("");
     } catch (e: any) {
-      setError(e.message || "Gagal memuat rencana JADAM.");
-    } finally {
-      setLoading(false);
-    }
+      setError(e.message || "Gagal memuat persiapan input JADAM.");
+    } finally { setLoading(false); }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
 
-  const events = useMemo(() => {
-    if (!rencana) return [];
-    const result: any[] = [];
-    for (const item of rencana.input || []) {
-      for (const phase of item.detail_fase || []) {
-        const useDate = phase.tanggal_penggunaan_pertama;
-        const date = phase.mode === "terjadwal"
-          ? phase.tanggal_mulai_produksi || useDate
-          : phase.tanggal_tinjau_kesiapan || useDate;
-        result.push({
-          date,
-          title: phase.mode === "terjadwal"
-            ? `Persiapan ${item.kode} — ${phase.fase}`
-            : `Pengamatan ${item.kode} — ${phase.fase}`,
-          detail: phase.mode === "terjadwal"
-            ? `${item.nama}. Periksa mutu batch sebelum penggunaan.`
-            : `${item.nama}. Catat kondisi tanaman; ini bukan perintah produksi atau aplikasi.`,
-          code: item.kode,
-          status: phase.mode === "terjadwal" ? "Persiapan terencana" : "Keputusan berdasarkan pengamatan",
-        });
-      }
-    }
-    for (const step of analisis?.analisis?.langkah || []) {
-      const title = String(step.fase || "");
-      const task = String(step.tugas || "");
-      if (/jadam|jlf|jms|jhs|js|jwa|pupuk|hama|penyakit|pengamatan/i.test(title + " " + task)) {
-        result.push({ date: step.tanggal || null, title: title || "Kegiatan budidaya", detail: task, code: "Budidaya", status: "SOP tanaman" });
-      }
-    }
-    return result.filter(x => x.date).sort((a, b) => a.date.localeCompare(b.date));
-  }, [rencana, analisis]);
+  const rows = useMemo(() => KODE.map(code => {
+    const plan = (rencana?.input || []).find((x: any) => x.kode === code);
+    const stock = (stok?.per_input || []).find((x: any) => x.kode === code);
+    const readyDates = (plan?.detail_fase || [])
+      .map((x: any) => x.tanggal_penggunaan_pertama)
+      .filter(Boolean).sort();
+    const firstUse = readyDates[0] || null;
+    const leadMax = plan?.waktu_proses_hari_max;
+    const leadMin = plan?.waktu_proses_hari_min;
+    const productionStart = firstUse && leadMax != null ? minusHari(firstUse, leadMax) : null;
+    const latestStart = firstUse && leadMin != null ? minusHari(firstUse, leadMin) : null;
+    return { code, plan, stock, firstUse, leadMax, leadMin, productionStart, latestStart };
+  }), [rencana, stok]);
 
-  const upcoming = events.filter(e => e.date >= today()).slice(0, 8);
-  const todayTasks = events.filter(e => e.date === today());
-
-  const refresh = async () => {
-    setBusy(true);
-    setError("");
+  const simpanBatch = async (row: any) => {
+    const code = row.code;
+    const qty = Number(volume[code]);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      setError(`Isi volume produksi ${code} lebih besar dari 0 liter.`); return;
+    }
+    if (!tanggal[code]) { setError(`Pilih tanggal produksi untuk ${code}.`); return; }
+    if (["JS", "JWA"].includes(code) && !safety[code]) {
+      setError(`Konfirmasi operator terlatih, SOP, SDS, APD, dan fasilitas keselamatan sebelum mencatat produksi ${code}.`); return;
+    }
+    if (code === "JLF" && (!row.plan?.batch_acuan_liter || !(row.plan?.bahan_resep || []).length)) {
+      setError("JLF belum dapat diproduksi dari planner: admin perlu mengatur subresep bahan baku dan ukuran batch terlebih dahulu."); return;
+    }
+    setBusy(code); setError("");
     try {
-      await api(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" });
+      await api(`/proyek/${id}/jadam/batch`, { method: "POST", body: JSON.stringify({
+        jenis: code,
+        nama_batch: namaBatch[code] || `${code}-${today()}`,
+        volume_liter: qty,
+        tanggal_produksi: tanggal[code],
+        perkiraan_siap: row.leadMax != null ? minusHari(tanggal[code], -row.leadMax) : null,
+        batas_pakai: null,
+        kondisi_simpan: "",
+        catatan: "Volume disesuaikan petani dari Persiapan Input JADAM Proyek. Periksa mutu sebelum menandai layak."
+      }) });
       await load();
-    } catch (e: any) {
-      setError(e.message || "Gagal memperbarui rencana.");
-    } finally {
-      setBusy(false);
-    }
+    } catch (e: any) { setError(e.message || `Gagal mencatat batch ${code}.`); }
+    finally { setBusy(null); }
   };
 
-  const ask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (question.trim().length < 3) return;
-    setBusy(true); setAiError(""); setAnswer("");
-    try {
-      const result = await api<any>(`/proyek/${id}/jadam/asisten`, {
-        method: "POST", body: JSON.stringify({ pertanyaan: question.trim() }),
-      });
-      setAnswer(result.jawaban || "Asisten tidak mengembalikan jawaban.");
-    } catch (err: any) {
-      setAiError(err.message || "Asisten AI belum dapat dihubungi.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (loading) return <Shell><p className="muted">Menyiapkan panduan JADAM…</p></Shell>;
+  if (loading) return <Shell><p className="muted">Memuat persiapan input JADAM…</p></Shell>;
   if (error && !rencana) return <Shell><p className="err">{error}</p><Link href={`/pertanian/${id}`}>Kembali ke proyek</Link></Shell>;
 
-  const programs = rencana?.program_dasar_jadam?.program || [];
-  const inputs = rencana?.input || [];
-
-  return (
-    <Shell>
-      <p><Link href={`/pertanian/${id}`}>← Kembali ke proyek</Link></p>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-        <div>
-          <h2 style={{ marginBottom: 4 }}>Rencana JADAM</h2>
-          <p className="muted" style={{ marginTop: 0 }}>{rencana.proyek.tanaman} · {rencana.proyek.luas_m2} m² · mulai {fmt(rencana.proyek.tanggal_mulai)}</p>
-        </div>
-        <Link href={`/pertanian/${id}/jadam/manajemen`}>Stok & produksi →</Link>
+  return <Shell>
+    <p><Link href={`/pertanian/${id}`}>← Kembali ke proyek</Link></p>
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+      <div>
+        <h2 style={{ marginBottom: 4 }}>Persiapan Input JADAM Proyek</h2>
+        <p className="muted" style={{ marginTop: 0 }}>{rencana?.proyek?.tanaman} · {angka(rencana?.proyek?.luas_m2)} m² · mulai {fmt(rencana?.proyek?.tanggal_mulai)}</p>
       </div>
-      {error && <p className="err">{error}</p>}
+      <Link href={`/pertanian/${id}/jadam/manajemen`}>Riwayat stok & aplikasi →</Link>
+    </div>
+    {error && <p className="err">{error}</p>}
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Ringkasan kebutuhan</h3>
-        <p className="muted">Sistem mengambil resep dan aturan dari Data Master JADAM, lalu menghitung angka berdasarkan luas proyek. Pengukuran lapangan hanya diperlukan untuk parameter yang berubah menurut alat, tanaman, atau kondisi lahan.</p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10 }}>
-          <div><div className="muted">Luas proyek</div><b>{angka(rencana.proyek.luas_m2)} m²</b></div>
-          <div><div className="muted">Input dalam master</div><b>{inputs.length} jenis</b></div>
-          <div><div className="muted">Program referensi</div><b>{programs.length} program</b></div>
-          <div><div className="muted">Status kalibrasi</div><b>{rencana.kalibrasi?.status === "terkalibrasi" ? "Tersedia" : "Sebagian perlu ukur"}</b></div>
-        </div>
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>Apa yang sistem siapkan?</h3>
+      <p>Sistem menampilkan kelima jenis input sebagai daftar kesiapan awal. Jumlah produksi dihitung dari rencana yang memiliki dasar terukur, dikurangi stok batch yang sudah layak digunakan. Anda dapat mengubah volume produksi sebelum mencatat batch.</p>
+      <p className="muted">Penting: menyiapkan persediaan tidak berarti semua input wajib diaplikasikan. Aplikasi tetap mengikuti SOP, pengamatan tanaman, sasaran, dan hasil uji lokal. Nilai yang belum bisa dihitung tidak akan diisi dengan angka perkiraan palsu.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10 }}>
+        <div><div className="muted">Jenis input disiapkan</div><b>5 jenis</b></div>
+        <div><div className="muted">Stok layak tercatat</div><b>{batch.filter(x => x.status === "siap_digunakan").length} batch</b></div>
+        <div><div className="muted">Lokasi stok</div><b>Gudang proyek</b></div>
       </div>
+    </div>
 
-      <div className="card">
-        <h3>Apa yang perlu dilakukan hari ini?</h3>
-        {todayTasks.length ? <ul>{todayTasks.map((x, i) => <li key={i}><b>{x.title}</b> — {x.detail}</li>)}</ul>
-          : <p>Belum ada tugas khusus yang dijadwalkan hari ini. Tetap lakukan pengamatan rutin sesuai SOP tanaman.</p>}
-        <p className="muted">Pengamatan membantu menentukan apakah input kondisional benar-benar diperlukan. Pengingat bukan perintah otomatis untuk membuat atau mengaplikasikan input.</p>
+    <div className="card">
+      <h3>Rencana kebutuhan dan produksi</h3>
+      <div style={{ overflowX: "auto" }}>
+        <table>
+          <thead><tr><th>Input</th><th>Kebutuhan rencana</th><th>Stok layak</th><th>Kekurangan</th><th>Waktu persiapan</th><th>Status</th></tr></thead>
+          <tbody>{rows.map(row => {
+            const s = row.stock || {};
+            const configured = s.kebutuhan_konsentrat_liter != null;
+            return <tr key={row.code}>
+              <td><b>{row.code}</b><div className="muted">{row.plan?.nama || ""}</div></td>
+              <td>{configured ? `${angka(s.kebutuhan_konsentrat_liter)} L` : "Belum dapat dihitung"}</td>
+              <td>{angka(s.stok_layak_tersedia_liter)} L</td>
+              <td>{s.kekurangan_liter == null ? "—" : `${angka(s.kekurangan_liter)} L`}</td>
+              <td>{row.firstUse ? <><div>Penggunaan pertama: {fmt(row.firstUse)}</div><div className="muted">{row.productionStart ? `Mulai produksi: ${fmt(row.productionStart)}` : "Lead time belum dikonfigurasi"}</div></> : "Jadwal penggunaan belum ditetapkan"}</td>
+              <td>{s.status === "stok_mencukupi" ? "Stok mencukupi" : s.status === "perlu_produksi" ? "Perlu produksi" : row.code === "JLF" ? "Menunggu subresep" : "Menunggu kalibrasi / SOP"}</td>
+            </tr>;
+          })}</tbody>
+        </table>
       </div>
+    </div>
 
-      <div className="card">
-        <h3>Program dasar JADAM</h3>
-        <p className="muted">Kebutuhan per aplikasi dihitung otomatis dari angka referensi dan luas lahan. Frekuensi yang tidak ditetapkan secara universal tidak dipaksakan oleh sistem.</p>
-        {programs.map((program: any) => (
-          <div key={program.kode} style={{ paddingTop: 12, marginTop: 12, borderTop: "1px solid var(--bd)" }}>
-            <b>{program.nama}</b>
-            <div className="muted">{program.fase}</div>
-            {program.jumlah_aplikasi_min && program.jumlah_aplikasi_max
-              ? <p><b>Rentang referensi: {program.jumlah_aplikasi_min}–{program.jumlah_aplikasi_max} aplikasi</b></p>
-              : <p className="muted">Jumlah aplikasi mengikuti kebutuhan tanaman dan catatan pelaksanaan; tidak ada angka universal yang dipaksakan.</p>}
-            <div style={{ overflowX: "auto" }}>
-              <table><thead><tr><th>Bahan/input</th><th className="num">Per aplikasi</th><th className="num">Total referensi</th></tr></thead>
-                <tbody>{(program.input || []).map((x: any) => (
-                  <tr key={x.kode}>
-                    <td><b>{x.kode}</b></td>
-                    <td className="num">{angka(x.per_aplikasi)} {x.satuan}</td>
-                    <td className="num">{x.total_siklus_min != null
-                      ? `${angka(x.total_siklus_min)}–${angka(x.total_siklus_max)} ${x.satuan}`
-                      : "Per aplikasi; catat total aktual"}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
+    <div className="card">
+      <h3>Sesuaikan volume dan catat produksi</h3>
+      <p className="muted">Angka awal berasal dari kekurangan stok yang dapat dihitung. Ubah bila jumlah tersebut terlalu banyak atau Anda sudah memiliki persediaan lain yang belum dicatat. Menyimpan form ini mencatat batch produksi, bukan sekadar menyimpan estimasi.</p>
+      <div style={{ display: "grid", gap: 16 }}>
+        {rows.map(row => {
+          const code = row.code, plan = row.plan, stock = row.stock || {};
+          const calculated = stock.volume_produksi_disarankan_liter;
+          const recipeReady = code !== "JLF" || (plan?.batch_acuan_liter && (plan?.bahan_resep || []).length);
+          const hazardous = ["JS", "JWA"].includes(code);
+          const blocked = !recipeReady;
+          return <div key={code} style={{ borderTop: "1px solid var(--bd)", paddingTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+              <b>{code} — {plan?.nama || code}</b>
+              <span className="muted">{calculated == null ? "Estimasi belum tersedia" : `Saran produksi: ${angka(calculated)} L`}</span>
             </div>
-            <p className="muted">{program.catatan}</p>
-          </div>
-        ))}
-        <p className="muted">{rencana.program_dasar_jadam?.catatan_skala} · Sumber: {rencana.program_dasar_jadam?.sumber}</p>
+            {calculated == null && <p className="muted">Admin perlu melengkapi kalibrasi kebutuhan dan rasio yang tervalidasi. Jangan menebak jumlah produksi dari luas lahan saja.</p>}
+            {code === "JLF" && blocked && <p className="muted">JLF memerlukan subresep terpisah berdasarkan bahan baku (misalnya gulma, ikan, atau residu tanaman). Admin perlu mengatur resep, ukuran batch, dan waktu proses sebelum produksi dapat direncanakan.</p>}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+              <div><label htmlFor={`qty-${code}`}>Volume produksi (liter)</label><input id={`qty-${code}`} type="number" min="0.001" step="0.001" value={volume[code] || ""} onChange={e => setVolume(v => ({ ...v, [code]: e.target.value }))} placeholder={calculated == null ? "Belum ada estimasi" : "Sesuaikan volume"} /></div>
+              <div><label htmlFor={`date-${code}`}>Tanggal mulai produksi</label><input id={`date-${code}`} type="date" value={tanggal[code] || row.productionStart || today()} onChange={e => setTanggal(v => ({ ...v, [code]: e.target.value }))} /></div>
+              <div><label htmlFor={`name-${code}`}>Nama batch (opsional)</label><input id={`name-${code}`} value={namaBatch[code] || ""} onChange={e => setNamaBatch(v => ({ ...v, [code]: e.target.value }))} placeholder={`${code}-${today()}`} /></div>
+            </div>
+            {hazardous && <div style={{ marginTop: 10, padding: 10, border: "1px solid var(--bd)", borderRadius: 8 }}>
+              <p><b>Keselamatan wajib — {code}</b>: produksi hanya oleh operator terlatih dengan SOP yang diverifikasi, SDS tersedia, APD sesuai, wadah kompatibel, dan fasilitas tanggap darurat. KOH/NaOH bersifat korosif; proses dapat menghasilkan panas.</p>
+              <label><input type="checkbox" checked={!!safety[code]} onChange={e => setSafety(v => ({ ...v, [code]: e.target.checked }))} /> Saya memastikan seluruh persyaratan keselamatan tersedia sebelum mencatat batch.</label>
+            </div>}
+            <button type="button" disabled={busy !== null || blocked} onClick={() => simpanBatch(row)}>{busy === code ? "Menyimpan…" : `Catat produksi ${code}`}</button>
+          </div>;
+        })}
       </div>
+    </div>
 
-      <div className="card">
-        <h3>Input JADAM per fase tanaman</h3>
-        <p className="muted">Status membedakan kebutuhan terjadwal, input berdasarkan pengamatan, dan bahan pendamping. Angka konsentrat hanya muncul bila volume aplikasi dan rasio pengenceran mempunyai dasar tervalidasi.</p>
-        {inputs.map((item: any) => (
-          <details key={item.kode} style={{ borderTop: "1px solid var(--bd)", padding: "12px 0" }}>
-            <summary style={{ cursor: "pointer" }}>
-              <b>{item.kode} — {item.nama}</b>
-              <span className="muted"> · {item.status_rencana === "siap_dihitung" ? "Dapat dihitung" : item.status_rencana === "kondisional" ? "Berdasarkan pengamatan" : item.status_rencana === "pendamping_kondisional" ? "Pendamping bila perlu" : "Menunggu kalibrasi"}</span>
-            </summary>
-            <p>{item.fungsi}</p>
-            <p className="muted">{item.instruksi}</p>
-            <table><tbody>
-              <tr><td>Kebutuhan konsentrat terjadwal</td><td className="num"><b>{item.total_konsentrat_terjadwal_liter == null ? "Belum dihitung" : `${angka(item.total_konsentrat_terjadwal_liter)} L`}</b></td></tr>
-              <tr><td>Ukuran batch acuan</td><td className="num">{item.batch_acuan_liter == null ? "Belum ditetapkan" : `${angka(item.batch_acuan_liter)} L`}</td></tr>
-              <tr><td>Waktu proses</td><td className="num">{item.waktu_proses_hari_min == null ? "Ikuti SOP resep" : `${item.waktu_proses_hari_min}–${item.waktu_proses_hari_max} hari`}</td></tr>
-            </tbody></table>
-            {(item.bahan_resep || []).length > 0 && <>
-              <h4>Bahan resep master</h4>
-              <table><tbody>{item.bahan_resep.map((b: any, i: number) => <tr key={i}><td>{b.bahan}</td><td className="num">{angka(b.jumlah)} {b.satuan}</td></tr>)}</tbody></table>
-            </>}
-            {(item.bahan_produksi_estimasi || []).length > 0 && <>
-              <h4>Estimasi bahan untuk kebutuhan proyek</h4>
-              <table><tbody>{item.bahan_produksi_estimasi.map((b: any, i: number) => <tr key={i}><td>{b.bahan}</td><td className="num">{angka(b.jumlah)} {b.satuan}</td></tr>)}</tbody></table>
-            </>}
-            <h4>Tahapan/fase</h4>
-            {(item.detail_fase || []).map((phase: any, i: number) => (
-              <div key={i} style={{ padding: "8px 0", borderTop: "1px solid var(--bd)" }}>
-                <b>{phase.fase}</b>
-                <div className="muted">{phase.mode === "terjadwal" ? "Terjadwal" : phase.mode === "berdasarkan_pengamatan" ? "Berdasarkan pengamatan" : "Pendamping bila diperlukan"}</div>
-                <div>{phase.total_konsentrat_liter == null ? "Tidak ada angka aplikasi otomatis." : `Konsentrat: ${angka(phase.total_konsentrat_liter)} L`}</div>
-                <div className="muted">Tinjau: {fmt(phase.tanggal_tinjau_kesiapan || phase.tanggal_penggunaan_pertama)}{phase.tanggal_mulai_produksi ? ` · Persiapan produksi: ${fmt(phase.tanggal_mulai_produksi)}` : ""}</div>
-              </div>
-            ))}
-            <h4>Proses, penyimpanan, dan keselamatan</h4>
-            <p>{item.proses || "Ikuti SOP resep yang sudah diverifikasi."}</p>
-            <p className="muted">{item.penyimpanan}</p>
-            <p className="muted"><b>Keselamatan:</b> {item.apd}</p>
-            {(item.sumber_referensi || []).length > 0 && <p className="muted">Referensi: {(item.sumber_referensi || []).map((url: string, i: number) => <span key={url}>{i > 0 ? " · " : ""}<a href={url} target="_blank" rel="noreferrer">JADAM {i + 1}</a></span>)}</p>}
-          </details>
-        ))}
-        <p className="muted">{rencana.kalibrasi?.panduan}</p>
-      </div>
+    <div className="card">
+      <h3>Stok batch yang sudah tercatat</h3>
+      {!batch.length ? <p className="muted">Belum ada batch produksi. Setelah mencatat batch, lakukan pemeriksaan mutu pada halaman Manajemen Input JADAM sebelum batch dihitung sebagai stok layak.</p> : <div style={{ overflowX: "auto" }}><table>
+        <thead><tr><th>Input</th><th>Volume</th><th>Tanggal produksi</th><th>Status mutu</th><th>Stok tersedia</th></tr></thead>
+        <tbody>{batch.map(x => <tr key={x.id}><td><b>{x.jenis}</b><div className="muted">{x.nama_batch}</div></td><td>{angka(x.volume_liter)} L</td><td>{fmt(x.tanggal_produksi)}</td><td>{x.status === "siap_digunakan" ? "Layak digunakan" : x.status === "tidak_layak" ? "Tidak layak" : "Menunggu pemeriksaan"}</td><td>{angka(x.volume_tersedia_liter ?? x.volume_liter)} L</td></tr>)}</tbody>
+      </table></div>}
+      <p className="muted">Batch baru tidak otomatis menjadi stok siap pakai. Petani/operator harus memeriksa mutu dan mencatat hasil pemeriksaan di halaman Manajemen Input JADAM.</p>
+      <Link href={`/pertanian/${id}/jadam/manajemen`}>Buka pemeriksaan batch dan catatan aplikasi →</Link>
+    </div>
 
-      <div className="card">
-        <h3>Jadwal persiapan dan pengamatan</h3>
-        {!upcoming.length ? <p className="muted">Belum ada kegiatan bertanggal ke depan.</p> : (
-          <div style={{ display: "grid", gap: 12 }}>
-            {upcoming.map((x, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(112px, 150px) 1fr", gap: 12, paddingBottom: 10, borderBottom: "1px solid var(--bd)" }}>
-              <div><b>{fmt(x.date)}</b><div className="muted">{x.code}</div></div>
-              <div><b>{x.title}</b><div>{x.detail}</div><div className="muted">{x.status}</div></div>
-            </div>)}
-          </div>
-        )}
-      </div>
-
-      <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <div><h3 style={{ margin: 0 }}>Data dan perhitungan</h3><p className="muted">Rencana proyek memakai snapshot master. Perbarui secara sengaja jika master JADAM berubah.</p></div>
-          <button type="button" disabled={busy} onClick={refresh}>{busy ? "Memperbarui…" : "Perbarui dari Data Master"}</button>
-        </div>
-      </div>
-
-      <div className="card">
-        <h3>Asisten AI JADAM</h3>
-        <p className="muted">Tanyakan cara membaca rencana atau langkah pengamatan. Mesin perhitungan tetap menjadi sumber angka; AI hanya membantu menjelaskan.</p>
-        <form onSubmit={ask}>
-          <label htmlFor="jadam-question">Pertanyaan</label>
-          <textarea id="jadam-question" rows={3} value={question} onChange={e => setQuestion(e.target.value)} placeholder="Contoh: Bagaimana cara mengamati kebutuhan nutrisi tomat?" />
-          <button disabled={busy || question.trim().length < 3}>{busy ? "Sedang menjawab…" : "Tanyakan kepada Asisten JADAM"}</button>
-        </form>
-        {aiError && <p className="err">{aiError}</p>}
-        {answer && <div style={{ marginTop: 14, padding: 12, borderRadius: 8, background: "var(--bg)", whiteSpace: "pre-wrap" }}>{answer}</div>}
-        <p className="muted">AI opsional menggunakan Ollama lokal. Ikuti referensi, SOP, SDS, dan pemeriksaan lapangan.</p>
-      </div>
-    </Shell>
-  );
+    <div className="card">
+      <h3>Catatan transparansi perhitungan</h3>
+      <ul>
+        <li>Kebutuhan hanya ditampilkan sebagai angka bila volume aplikasi, rasio, dan parameter master yang diperlukan sudah tervalidasi.</li>
+        <li>JLF belum memiliki resep universal; subresep per bahan baku harus disiapkan oleh admin.</li>
+        <li>JS dan JHS tetap kondisional berdasarkan pengamatan. Stok antisipasi bukan instruksi untuk menyemprot.</li>
+        <li>JWA adalah bahan pembasah pendamping, bukan pestisida mandiri.</li>
+        <li>Waktu proses yang belum tersedia tidak akan ditebak. Tanggal persiapan baru muncul setelah lead time master dikonfigurasi.</li>
+      </ul>
+      <button type="button" disabled={busy !== null} onClick={load}>Muat ulang perhitungan dan stok</button>
+    </div>
+  </Shell>;
 }
