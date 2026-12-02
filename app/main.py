@@ -514,6 +514,23 @@ def migrasi_schema():
             if "jadwal_dikonfirmasi" not in kolom:
                 conn.exec_driver_sql("ALTER TABLE proyek ADD COLUMN jadwal_dikonfirmasi BOOLEAN NOT NULL DEFAULT 0")
 
+            # Hubungkan biaya aktual lama ke item anggaran tanpa mengubah riwayat.
+            tabel_biaya = conn.exec_driver_sql(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='biayaaktual'"
+            ).fetchone()
+            if tabel_biaya:
+                kolom_biaya = {
+                    row[1] for row in conn.exec_driver_sql("PRAGMA table_info(biayaaktual)").fetchall()
+                }
+                if "anggaran_id" not in kolom_biaya:
+                    conn.exec_driver_sql(
+                        "ALTER TABLE biayaaktual ADD COLUMN anggaran_id INTEGER "
+                        "REFERENCES anggaranproyek(id)"
+                    )
+                conn.exec_driver_sql(
+                    "CREATE INDEX IF NOT EXISTS ix_biayaaktual_anggaran_id ON biayaaktual(anggaran_id)"
+                )
+
             # Upgrade tabel gudang pusat yang mungkin sudah dibuat oleh versi awal.
             tabel_batch = conn.exec_driver_sql(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='jadambatchpusat'"
