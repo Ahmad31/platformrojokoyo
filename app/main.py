@@ -3000,7 +3000,8 @@ def laporan(proyek_id: int, user: User = Depends(user_aktif), session: Session =
         for awal, kat in PETA_ESTIMASI.items():
             if label.startswith(awal):
                 est_kat[kat] = v
-    est_kat["lainnya"] = a["biaya"]["tak_terduga"] + a["biaya"].get("pascapanen", 0)
+    est_kat["pascapanen"] = a["biaya"].get("pascapanen", 0)
+    est_kat["lainnya"] = a["biaya"]["tak_terduga"]
 
     akt_kat = {k: 0.0 for k in KATEGORI_BIAYA}
     for b in session.exec(select(BiayaAktual).where(BiayaAktual.proyek_id == p.id)).all():
