@@ -396,3 +396,18 @@ Checklist JADAM disusun per fase:
 Tugas terbuka disinkronkan dengan rencana terbaru. Tugas yang telah selesai dipertahankan sebagai riwayat dan tidak dipindahkan saat master diperbarui.
 
 **Batas biaya:** estimasi biaya input pada model usaha masih memakai pos agregat biaya input per hektare; harga pokok per liter per resep belum menjadi komponen RAB itemized. Pencatatan biaya aktual tersedia pada pelaksanaan proyek, tetapi belum otomatis dikaitkan ke kode input/resep. Karena itu jangan mengubah estimasi volume JADAM menjadi biaya rupiah tanpa harga bahan dan biaya batch yang tercatat.
+
+
+## Anggaran rinci proyek dan pengaitan realisasi biaya
+
+Setiap proyek dapat menyimpan rincian anggaran melalui tabel `AnggaranProyek`. Satu item mencatat kategori, fase, nama kebutuhan, kode input JADAM opsional, kuantitas, satuan, harga satuan, dan catatan.
+
+- `GET /proyek/{id}/anggaran`: daftar anggaran beserta total estimasi per item, aktual yang ditautkan, dan selisih.
+- `POST /proyek/{id}/anggaran`: menambah item anggaran. Total item = kuantitas × harga satuan.
+- `DELETE /anggaran/{item_id}`: menghapus item yang belum dipakai biaya aktual.
+- `POST /proyek/{id}/biaya`: biaya aktual dapat dihubungkan ke `anggaran_id`. Sistem memvalidasi kepemilikan proyek dan kesesuaian kategori.
+- `GET /proyek/{id}/laporan`: menampilkan rincian estimasi per item, biaya aktual tertaut, dan selisih.
+
+Biaya aktual lama tetap dipertahankan dan `anggaran_id` bernilai kosong sampai pengguna mengaitkannya. Tidak ada penautan otomatis berdasarkan kemiripan nama agar histori biaya tidak salah klasifikasi.
+
+Harga satuan nol diperbolehkan untuk bahan yang tersedia sendiri atau tidak dibeli. Namun, tenaga kerja, transportasi, energi, wadah, dan biaya proses tetap perlu dicatat bila ingin menghitung biaya ekonomi secara penuh. Rincian anggaran ini belum otomatis mengambil kuantitas dari kalkulator kebutuhan input; pengaitan kuantitas dan harga resep JADAM ke RAB otomatis merupakan tahap integrasi berikutnya.
