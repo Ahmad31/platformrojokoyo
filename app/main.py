@@ -2011,9 +2011,24 @@ class Jurnal(SQLModel, table=True):
     catatan: str
 
 
+class AnggaranProyek(SQLModel, table=True):
+    """Rincian anggaran rencana per kegiatan/input pada satu proyek."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    kategori: str = Field(index=True)
+    fase: str = ""
+    kode_input: Optional[str] = Field(default=None, index=True)
+    nama: str
+    jumlah: float = Field(gt=0)
+    satuan: str = ""
+    harga_satuan: float = Field(ge=0)
+    catatan: str = ""
+
+
 class BiayaAktual(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     proyek_id: int = Field(foreign_key="proyek.id", index=True)
+    anggaran_id: Optional[int] = Field(default=None, foreign_key="anggaranproyek.id", index=True)
     tanggal: date
     kategori: str
     keterangan: str = ""
@@ -2029,11 +2044,28 @@ class JurnalIn(SQLModel):
     catatan: str = Field(min_length=1)
 
 
+class AnggaranProyekIn(SQLModel):
+    kategori: Literal["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lahan", "pascapanen", "lainnya"]
+    fase: str = Field(default="", max_length=120)
+    kode_input: Optional[str] = Field(default=None, max_length=30)
+    nama: str = Field(min_length=1, max_length=160)
+    jumlah: float = Field(gt=0)
+    satuan: str = Field(default="", max_length=30)
+    harga_satuan: float = Field(ge=0)
+    catatan: str = Field(default="", max_length=1000)
+
+
 class BiayaIn(SQLModel):
     tanggal: Optional[date] = None
     kategori: Literal["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"]
+    anggaran_id: Optional[int] = None
     keterangan: str = ""
     jumlah: float = Field(gt=0)
+
+
+def hitung_total_anggaran(jumlah: float, harga_satuan: float) -> float:
+    """Hitung nilai rencana biaya tanpa mengubah kuantitas sumber."""
+    return round(float(jumlah) * float(harga_satuan), 2)
 
 
 def tugas_jadam_dari_rencana(rencana: dict) -> dict:
@@ -2389,6 +2421,48 @@ def hapus_jurnal(item_id: int, user: User = Depends(user_aktif), session: Sessio
     return hapus_item(session, user, Jurnal, item_id)
 
 
+@app.get("/proyek/{proyek_id}/anggaran")
+def daftar_anggaran_proyek(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    rows = session.exec(
+        select(AnggaranProyek).where(AnggaranProyek.proyek_id == proyek_id)
+        .order_by(AnggaranProyek.kategori, AnggaranProyek.fase, AnggaranProyek.id)
+    ).all()
+    return [
+        {**x.model_dump(), "total_estimasi": hitung_total_anggaran(x.jumlah, x.harga_satuan)}
+        for x in rows
+    ]
+
+
+@app.post("/proyek/{proyek_id}/anggaran", status_code=201)
+def tambah_anggaran_proyek(proyek_id: int, data: AnggaranProyekIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    proyek_milik(session, user, proyek_id)
+    item = AnggaranProyek(
+        proyek_id=proyek_id, kategori=data.kategori, fase=data.fase.strip(),
+        kode_input=data.kode_input.strip().upper() if data.kode_input else None,
+        nama=data.nama.strip(), jumlah=data.jumlah, satuan=data.satuan.strip(),
+        harga_satuan=data.harga_satuan, catatan=data.catatan.strip(),
+    )
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return {**item.model_dump(), "total_estimasi": hitung_total_anggaran(item.jumlah, item.harga_satuan)}
+
+
+@app.delete("/anggaran/{item_id}")
+def hapus_anggaran_proyek(item_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
+    item = session.get(AnggaranProyek, item_id)
+    if not item:
+        raise HTTPException(404, "Item anggaran tidak ditemukan")
+    proyek_milik(session, user, item.proyek_id)
+    terkait = session.exec(select(BiayaAktual).where(BiayaAktual.anggaran_id == item_id)).first()
+    if terkait:
+        raise HTTPException(409, "Item anggaran sudah dipakai untuk biaya aktual; hapus atau alihkan biaya aktual terlebih dahulu.")
+    session.delete(item)
+    session.commit()
+    return {"ok": True, "id": item_id}
+
+
 @app.get("/proyek/{proyek_id}/biaya")
 def daftar_biaya(proyek_id: int, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
@@ -2398,7 +2472,14 @@ def daftar_biaya(proyek_id: int, user: User = Depends(user_aktif), session: Sess
 @app.post("/proyek/{proyek_id}/biaya", status_code=201)
 def tambah_biaya(proyek_id: int, data: BiayaIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
-    b = BiayaAktual(proyek_id=proyek_id, tanggal=data.tanggal or date.today(), kategori=data.kategori,
+    if data.anggaran_id is not None:
+        anggaran = session.get(AnggaranProyek, data.anggaran_id)
+        if not anggaran or anggaran.proyek_id != proyek_id:
+            raise HTTPException(400, "Item anggaran tidak ditemukan pada proyek ini.")
+        if anggaran.kategori != data.kategori:
+            raise HTTPException(400, "Kategori biaya aktual harus sama dengan kategori item anggaran.")
+    b = BiayaAktual(proyek_id=proyek_id, anggaran_id=data.anggaran_id,
+                    tanggal=data.tanggal or date.today(), kategori=data.kategori,
                     keterangan=data.keterangan.strip(), jumlah=data.jumlah)
     session.add(b)
     session.commit()
@@ -2941,6 +3022,24 @@ def laporan(proyek_id: int, user: User = Depends(user_aktif), session: Session =
         },
         "biaya_kategori": [{"kategori": k, "estimasi": est_kat[k], "aktual": round(akt_kat[k]),
                             "selisih": round(akt_kat[k] - est_kat[k])} for k in KATEGORI_BIAYA],
+        "anggaran_rinci": {
+            "items": [
+                {**x.model_dump(), "total_estimasi": hitung_total_anggaran(x.jumlah, x.harga_satuan)}
+                for x in session.exec(
+                    select(AnggaranProyek).where(AnggaranProyek.proyek_id == p.id)
+                    .order_by(AnggaranProyek.kategori, AnggaranProyek.fase, AnggaranProyek.id)
+                ).all()
+            ],
+            "total_estimasi": round(sum(
+                hitung_total_anggaran(x.jumlah, x.harga_satuan)
+                for x in session.exec(select(AnggaranProyek).where(AnggaranProyek.proyek_id == p.id)).all()
+            ), 2),
+            "total_aktual_tertaut": round(sum(
+                b.jumlah for b in session.exec(select(BiayaAktual).where(
+                    BiayaAktual.proyek_id == p.id, BiayaAktual.anggaran_id.is_not(None)
+                )).all()
+            ), 2),
+        },
         "temuan": temuan,
     }
 
