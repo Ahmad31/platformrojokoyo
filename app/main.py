@@ -2074,7 +2074,7 @@ class AnggaranProyekIn(SQLModel):
 
 class BiayaIn(SQLModel):
     tanggal: Optional[date] = None
-    kategori: Literal["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"]
+    kategori: Literal["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lahan", "pascapanen", "lainnya"]
     anggaran_id: Optional[int] = None
     keterangan: str = ""
     jumlah: float = Field(gt=0)
@@ -2445,8 +2445,19 @@ def daftar_anggaran_proyek(proyek_id: int, user: User = Depends(user_aktif), ses
         select(AnggaranProyek).where(AnggaranProyek.proyek_id == proyek_id)
         .order_by(AnggaranProyek.kategori, AnggaranProyek.fase, AnggaranProyek.id)
     ).all()
+    biaya_rows = session.exec(
+        select(BiayaAktual).where(BiayaAktual.proyek_id == proyek_id, BiayaAktual.anggaran_id.is_not(None))
+    ).all()
+    aktual_per_item: dict[int, float] = {}
+    for biaya in biaya_rows:
+        aktual_per_item[biaya.anggaran_id] = aktual_per_item.get(biaya.anggaran_id, 0.0) + biaya.jumlah
     return [
-        {**x.model_dump(), "total_estimasi": hitung_total_anggaran(x.jumlah, x.harga_satuan)}
+        {
+            **x.model_dump(),
+            "total_estimasi": hitung_total_anggaran(x.jumlah, x.harga_satuan),
+            "aktual_tertaut": round(aktual_per_item.get(x.id, 0.0), 2),
+            "selisih": round(hitung_total_anggaran(x.jumlah, x.harga_satuan) - aktual_per_item.get(x.id, 0.0), 2),
+        }
         for x in rows
     ]
 
@@ -2926,7 +2937,7 @@ def hapus_aplikasi_jadam(proyek_id: int, aplikasi_id: int, user: User = Depends(
     return {"ok": True}
 
 
-KATEGORI_BIAYA = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"]
+KATEGORI_BIAYA = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lahan", "pascapanen", "lainnya"]
 PETA_ESTIMASI = {"Benih": "benih", "Input JADAM": "input_jadam", "Tenaga kerja": "tenaga_kerja", "Air": "air"}
 
 
