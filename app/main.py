@@ -861,7 +861,9 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
     for kode, profil in profil_master.items():
         event_master = kalibrasi.get("aplikasi", {}).get(kode)
         if not event_master:
-            continue
+            # Semua lima input tampil dalam rencana persiapan. Tanpa fase tanaman,
+            # input hanya menjadi item kesiapan berbasis keputusan operator, bukan aplikasi terjadwal.
+            event_master = {"hari_pertama": 0, "ulang_hari": 0, "hari_terakhir": 0, "mode": "berdasarkan_pengamatan"}
         fase_events = event_master.get("fases") if isinstance(event_master, dict) else None
         if not isinstance(fase_events, list) or not fase_events:
             fase_events = [event_master]
