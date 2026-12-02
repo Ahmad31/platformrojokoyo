@@ -5,7 +5,7 @@ import Link from "next/link";
 import Shell from "../../../../components/Shell";
 import { api, rp } from "../../../../lib/api";
 
-const KAT = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lainnya"];
+const KAT = ["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lahan", "pascapanen", "lainnya"];
 const hariIni = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD, zona waktu lokal
 
 export default function Pelaksanaan() {
