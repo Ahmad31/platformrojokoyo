@@ -1087,6 +1087,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
 
     program_dasar = hitung_program_dasar_jadam(p.luas_m2)
     return {
+        "versi_kalkulasi_jadam": 2,
         "proyek": {"nama": p.nama, "luas_m2": p.luas_m2, "luas_ha": round(ha, 6), "tanaman": crop.get("nama"), "tanggal_mulai": p.tanggal_mulai.isoformat()},
         "program_dasar_jadam": program_dasar,
         "estimasi_referensi_jadam": hitung_estimasi_referensi_jadam(p.luas_m2),
