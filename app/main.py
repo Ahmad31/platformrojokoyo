@@ -1739,7 +1739,7 @@ def ambil_persiapan_input_jadam(proyek_id: int, user: User = Depends(user_aktif)
     proyek = proyek_milik(session, user, proyek_id)
     row = session.get(RencanaJadam, proyek_id)
     data = (row.data or {}).get("persiapan_input", {}) if row else {}
-    return {"target_stok": data}
+    return {"target_stok": data.get("target_stok", {})}
 
 
 @app.put("/proyek/{proyek_id}/jadam/persiapan")
