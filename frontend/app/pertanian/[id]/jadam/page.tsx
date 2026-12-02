@@ -24,6 +24,7 @@ export default function PanduanJadam() {
   const [stok, setStok] = useState<any>(null);
   const [batch, setBatch] = useState<any[]>([]);
   const [volume, setVolume] = useState<Record<string, string>>({});
+  const [target, setTarget] = useState<Record<string, string>>({});
   const [tanggal, setTanggal] = useState<Record<string, string>>({});
   const [namaBatch, setNamaBatch] = useState<Record<string, string>>({});
   const [safety, setSafety] = useState<Record<string, boolean>>({});
@@ -34,12 +35,14 @@ export default function PanduanJadam() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [rp, rs, bs] = await Promise.all([
+      const [rp, rs, bs, prep] = await Promise.all([
         api<any>(`/proyek/${id}/jadam/rencana`),
         api<any>(`/proyek/${id}/jadam/ringkasan-stok`),
         api<any[]>(`/proyek/${id}/jadam/batch`),
+        api<any>(`/proyek/${id}/jadam/persiapan`),
       ]);
       setRencana(rp); setStok(rs); setBatch(bs);
+      setTarget(prev => { const next = { ...prev }; for (const code of KODE) if (next[code] === undefined && prep.target_stok?.[code] != null) next[code] = String(prep.target_stok[code]); return next; });
       const next: Record<string, string> = {};
       for (const code of KODE) {
         const item = (rs.per_input || []).find((x: any) => x.kode === code);
@@ -68,6 +71,22 @@ export default function PanduanJadam() {
     const latestStart = firstUse && leadMin != null ? minusHari(firstUse, leadMin) : null;
     return { code, plan, stock, firstUse, leadMax, leadMin, productionStart, latestStart };
   }), [rencana, stok]);
+
+  const simpanTarget = async () => {
+    setBusy("target"); setError("");
+    try {
+      const target_stok: Record<string, number | null> = {};
+      for (const code of KODE) {
+        const raw = target[code];
+        const value = raw === undefined || raw.trim() === "" ? null : Number(raw);
+        if (value !== null && (!Number.isFinite(value) || value < 0)) throw new Error(`Target stok ${code} harus angka nol atau lebih.`);
+        target_stok[code] = value;
+      }
+      await api(`/proyek/${id}/jadam/persiapan`, { method: "PUT", body: JSON.stringify({ target_stok }) });
+      await load();
+    } catch (e: any) { setError(e.message || "Gagal menyimpan target persediaan."); }
+    finally { setBusy(null); }
+  };
 
   const simpanBatch = async (row: any) => {
     const code = row.code;
@@ -146,8 +165,21 @@ export default function PanduanJadam() {
     </div>
 
     <div className="card">
-      <h3>Sesuaikan volume dan catat produksi</h3>
-      <p className="muted">Angka awal berasal dari kekurangan stok yang dapat dihitung. Ubah bila jumlah tersebut terlalu banyak atau Anda sudah memiliki persediaan lain yang belum dicatat. Menyimpan form ini mencatat batch produksi, bukan sekadar menyimpan estimasi.</p>
+    <div className="card">
+      <h3>Atur target persediaan untuk satu siklus</h3>
+      <p>Masukkan jumlah cadangan yang ingin tersedia untuk proyek ini. Sistem membandingkannya dengan kebutuhan terjadwal dan stok layak, lalu menghitung kekurangan serta batch produksi. Kosongkan bila target tambahan tidak ingin ditetapkan; kebutuhan terjadwal yang sudah tervalidasi tetap dihitung.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+        {rows.map(row => <div key={row.code}>
+          <label htmlFor={`target-${row.code}`}>{row.code} — target persediaan (L)</label>
+          <input id={`target-${row.code}`} type="number" min="0" step="0.001" value={target[row.code] ?? ""} onChange={e => setTarget(v => ({ ...v, [row.code]: e.target.value }))} placeholder="Belum ditetapkan" />
+        </div>)}
+      </div>
+      <button type="button" disabled={busy !== null} onClick={simpanTarget}>{busy === "target" ? "Menyimpan…" : "Simpan target & hitung ulang"}</button>
+      <p className="muted">Target persediaan bukan dosis aplikasi. Input kondisional tetap disiapkan sebagai stok antisipasi bila target ditetapkan, tetapi tidak otomatis diaplikasikan.</p>
+    </div>
+
+      <h3>Catat produksi batch sesuai kekurangan stok</h3>
+      <p className="muted">Volume awal mengikuti rekomendasi kekurangan stok. Anda dapat mengubah volume batch aktual sebelum mencatat produksi. Untuk mengubah target persediaan proyek, gunakan bagian di atas.</p>
       <div style={{ display: "grid", gap: 16 }}>
         {rows.map(row => {
           const code = row.code, plan = row.plan, stock = row.stock || {};
