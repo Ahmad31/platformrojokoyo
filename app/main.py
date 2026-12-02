@@ -1114,13 +1114,27 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
 def pastikan_rencana_jadam(session: Session, p: Proyek, crop: dict) -> dict:
     row = session.get(RencanaJadam, p.id)
     if row and "kalibrasi" in row.data and "peringatan" in row.data:
-        if "program_dasar_jadam" not in row.data or "estimasi_referensi_jadam" not in row.data:
-            row.data = {**row.data, "program_dasar_jadam": row.data.get("program_dasar_jadam") or hitung_program_dasar_jadam(p.luas_m2), "estimasi_referensi_jadam": hitung_estimasi_referensi_jadam(p.luas_m2, row.data.get("estimasi_referensi_jadam", {}).get("frekuensi"))}
+        # Migrasi ringan kalkulator program dasar: snapshot lama tetap dipertahankan,
+        # tetapi bagian hasil hitung yang formatnya berubah diperbarui secara deterministik.
+        versi_kalkulasi = int(row.data.get("versi_kalkulasi_jadam", 1))
+        if versi_kalkulasi < 2 or "program_dasar_jadam" not in row.data:
+            row.data = {
+                **row.data,
+                "program_dasar_jadam": hitung_program_dasar_jadam(p.luas_m2),
+                "estimasi_referensi_jadam": row.data.get("estimasi_referensi_jadam")
+                    or hitung_estimasi_referensi_jadam(p.luas_m2),
+                "versi_kalkulasi_jadam": 2,
+            }
+            session.add(row)
+            session.commit()
+        elif "estimasi_referensi_jadam" not in row.data:
+            row.data = {**row.data, "estimasi_referensi_jadam": hitung_estimasi_referensi_jadam(p.luas_m2)}
             session.add(row)
             session.commit()
         return row.data
     profil, kalibrasi = konfigurasi_jadam(session)
     data = buat_rencana_jadam(p, crop, profil, kalibrasi)
+    data["versi_kalkulasi_jadam"] = 2
     if row:
         row.data = data
     else:
