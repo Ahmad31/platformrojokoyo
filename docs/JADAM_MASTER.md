@@ -30,7 +30,7 @@ Per paket program per 3.300 m²:
 - Phyllite solution: 60 L
 - GC-JLF: 30 L
 
-Buku menyebut penggunaan berlanjut selama pertumbuhan, tetapi tidak memberikan satu jumlah pengulangan universal untuk semua tanaman. Karena itu frekuensi program ini wajib diisi pengguna. Sistem tidak mengasumsikan jumlah aplikasi baku.
+Buku menyebut penggunaan berlanjut selama pertumbuhan, tetapi tidak memberikan satu jumlah pengulangan universal untuk semua tanaman. RojoKoyo menampilkan kebutuhan per aplikasi secara otomatis; total musim mengikuti catatan aplikasi aktual, bukan meminta petani menebak frekuensi.
 
 ### Rumus skala
 
@@ -44,14 +44,14 @@ Contoh lahan 200 m² (faktor 0,060606):
 - Soil Foundation per aplikasi: JMS 30,303 L; garam laut 90,9 g; phyllite solution 3,636 L; GC-JLF 3,636 L.
 - Basic Additional per aplikasi: JMS 30,303 L; air laut 3,636 L atau garam laut 90,9 g; phyllite solution 3,636 L; GC-JLF 1,818 L.
 
-Angka di atas adalah hasil penskalaan paket program referensi, bukan total kebutuhan musim. Total baru dapat dihitung setelah jumlah aplikasi ditetapkan. Kuantitas tersebut juga tidak boleh dicampur dengan konsentrasi semprot JS/JHS/JWA atau volume larutan semprot daun.
+Angka di atas adalah hasil penskalaan paket program referensi. Soil Foundation menampilkan rentang total 3–4 aplikasi sesuai referensi. Basic Additional ditampilkan per aplikasi; total musim direkap dari pelaksanaan aktual. Kuantitas tersebut juga tidak boleh dicampur dengan konsentrasi semprot JS/JHS/JWA atau volume larutan semprot daun.
 
 ### Pengaturan pada platform
 
 - Endpoint `GET /proyek/{id}/jadam/rencana` menyajikan program dasar dan kuantitas per aplikasi.
-- Endpoint `POST /proyek/{id}/jadam/program-dasar` menyimpan frekuensi Soil Foundation (3–4 kali) dan Basic Additional (1–100 kali) pada snapshot proyek.
-- Tombol perbarui rencana mempertahankan frekuensi yang telah disimpan.
-- Frekuensi Basic Additional adalah input pengguna, bukan angka resmi yang ditetapkan buku.
+- Sistem menghitung kebutuhan per aplikasi dan rentang Soil Foundation 3–4 aplikasi dari master referensi.
+- Basic Additional tidak meminta jumlah aplikasi baku karena referensi tidak menetapkan frekuensi universal; totalnya direkap dari catatan aplikasi aktual.
+- Endpoint lama tetap tersedia untuk kompatibilitas data proyek yang sudah ada, tetapi bukan lagi alur utama antarmuka petani.
 - Referensi: Youngsang Cho, *JADAM Organic Farming* (2016), hlm. 214–217. Situs penerbit/organisasi JADAM: https://en.jadam.kr/ .
 
 Program dalam buku adalah kerangka pengelolaan tanah. Validasi kesesuaian metode, kondisi lahan, kualitas air, tanaman, dan cara aplikasi tetap diperlukan. Kalkulator tidak mengubah angka referensi menjadi jaminan hasil atau rekomendasi pestisida.
@@ -67,7 +67,7 @@ Engine menampilkan estimasi terpisah dari program tanah dan dari kebutuhan terka
 
 Untuk estimasi awal luas lahan, platform memakai cakupan ilustratif 500 L larutan akhir untuk sekitar 3.300 m² (sekitar 1.515 L/ha). Volume larutan proyek dihitung proporsional terhadap luas. Ini bukan angka universal: tajuk, jarak tanam, alat, tekanan, dan teknik semprot dapat mengubah kebutuhan. Kalibrasi lapangan harus menggantikan asumsi ini.
 
-Rentang konsentrasi dihitung per aplikasi. Total siklus hanya muncul jika pengguna mengisi frekuensi skenario. JS/JHS tetap berbasis pengamatan dan identifikasi sasaran; JWA adalah pendamping bila perlu. Frekuensi yang diisi tidak mengubahnya menjadi instruksi aplikasi wajib atau jadwal otomatis.
+Rentang konsentrasi dihitung per aplikasi. Total siklus untuk input kondisional tidak dipaksakan; keputusan aplikasi tetap berdasarkan pengamatan. JS/JHS tetap berbasis pengamatan dan identifikasi sasaran; JWA adalah pendamping bila perlu. Frekuensi yang diisi tidak mengubahnya menjadi instruksi aplikasi wajib atau jadwal otomatis.
 
 Estimasi ini bersumber dari Youngsang Cho, *JADAM Organic Farming* (2016), hlm. 300–301; cakupan aplikasi dibahas pada hlm. 247–249. Sebelum aplikasi lakukan uji campuran, konsentrasi, dan uji tanda/fitotoksisitas pada sebagian kecil tanaman. JS/NaOH dan JWA/KOH memerlukan SOP, SDS, operator terlatih, serta APD. Platform tidak memberi instruksi pencampuran kimia.
 
