@@ -75,7 +75,7 @@ export default function PanduanJadam() {
     if (!Number.isFinite(qty) || qty <= 0) {
       setError(`Isi volume produksi ${code} lebih besar dari 0 liter.`); return;
     }
-    if (!tanggal[code]) { setError(`Pilih tanggal produksi untuk ${code}.`); return; }
+    const productionDate = tanggal[code] || row.productionStart || today();
     if (["JS", "JWA"].includes(code) && !safety[code]) {
       setError(`Konfirmasi operator terlatih, SOP, SDS, APD, dan fasilitas keselamatan sebelum mencatat produksi ${code}.`); return;
     }
@@ -88,8 +88,8 @@ export default function PanduanJadam() {
         jenis: code,
         nama_batch: namaBatch[code] || `${code}-${today()}`,
         volume_liter: qty,
-        tanggal_produksi: tanggal[code],
-        perkiraan_siap: row.leadMax != null ? minusHari(tanggal[code], -row.leadMax) : null,
+        tanggal_produksi: productionDate,
+        perkiraan_siap: row.leadMax != null ? minusHari(productionDate, -row.leadMax) : null,
         batas_pakai: null,
         kondisi_simpan: "",
         catatan: "Volume disesuaikan petani dari Persiapan Input JADAM Proyek. Periksa mutu sebelum menandai layak."
