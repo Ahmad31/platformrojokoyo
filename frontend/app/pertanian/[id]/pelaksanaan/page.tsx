@@ -14,6 +14,7 @@ export default function Pelaksanaan() {
   const [jurnal, setJurnal] = useState<any[]>([]);
   const [biaya, setBiaya] = useState<any[]>([]);
   const [anggaran, setAnggaran] = useState<any[]>([]);
+  const [ag, setAg] = useState({ kategori: "input_jadam", fase: "", kode_input: "", nama: "", jumlah: "", satuan: "", harga_satuan: "", catatan: "" });
   const [panenList, setPanenList] = useState<any[]>([]);
   const [pn, setPn] = useState({ tanggal: hariIni(), jenis: "utama", jumlah_kg: "", terjual_kg: "", harga_per_kg: "", catatan: "" });
   const [err, setErr] = useState("");
@@ -45,6 +46,17 @@ export default function Pelaksanaan() {
     aksi(async () => {
       await api(`/proyek/${id}/biaya`, { method: "POST", body: JSON.stringify({ ...b, anggaran_id: b.anggaran_id ? Number(b.anggaran_id) : null, jumlah: Number(b.jumlah) }) });
       setB({ ...b, anggaran_id: "", keterangan: "", jumlah: "" });
+    });
+  };
+
+  const tambahAnggaran = (e: React.FormEvent) => {
+    e.preventDefault();
+    aksi(async () => {
+      await api(`/proyek/${id}/anggaran`, { method: "POST", body: JSON.stringify({
+        ...ag, jumlah: Number(ag.jumlah), harga_satuan: Number(ag.harga_satuan),
+        kode_input: ag.kode_input || null,
+      }) });
+      setAg({ ...ag, fase: "", kode_input: "", nama: "", jumlah: "", satuan: "", harga_satuan: "", catatan: "" });
     });
   };
 
@@ -164,7 +176,21 @@ export default function Pelaksanaan() {
           <div className="card">
             <h3>Anggaran rinci proyek</h3>
             <p className="muted">Daftarkan kebutuhan, kuantitas, satuan, dan harga satuan. Total dihitung otomatis. Harga 0 dapat digunakan untuk bahan milik sendiri; isi biaya tenaga atau proses bila ada.</p>
-            {anggaran.length === 0 ? <p className="muted">Belum ada rincian anggaran. Tambahkan item melalui endpoint anggaran atau kelola di halaman berikutnya.</p> : (
+            <form onSubmit={tambahAnggaran}>
+              <label>Kategori</label>
+              <select value={ag.kategori} onChange={(e) => setAg({ ...ag, kategori: e.target.value })}>
+                {["benih", "input_jadam", "tenaga_kerja", "air", "alat", "lahan", "pascapanen", "lainnya"].map((x) => <option key={x} value={x}>{x.replace("_", " ")}</option>)}
+              </select>
+              <label>Nama kebutuhan</label><input value={ag.nama} onChange={(e) => setAg({ ...ag, nama: e.target.value })} required />
+              <label>Fase kegiatan (opsional)</label><input value={ag.fase} onChange={(e) => setAg({ ...ag, fase: e.target.value })} />
+              <label>Kode input JADAM (opsional, contoh JMS/JLF)</label><input value={ag.kode_input} onChange={(e) => setAg({ ...ag, kode_input: e.target.value.toUpperCase() })} />
+              <label>Jumlah</label><input type="number" min="0.001" step="any" value={ag.jumlah} onChange={(e) => setAg({ ...ag, jumlah: e.target.value })} required />
+              <label>Satuan</label><input value={ag.satuan} onChange={(e) => setAg({ ...ag, satuan: e.target.value })} placeholder="kg, liter, HOK, unit" />
+              <label>Harga satuan (Rp)</label><input type="number" min="0" step="any" value={ag.harga_satuan} onChange={(e) => setAg({ ...ag, harga_satuan: e.target.value })} required />
+              <label>Catatan</label><input value={ag.catatan} onChange={(e) => setAg({ ...ag, catatan: e.target.value })} />
+              <button>Tambah item anggaran</button>
+            </form>
+            {anggaran.length === 0 ? <p className="muted">Belum ada item anggaran.</p> : (
               <table><thead><tr><th>Item / fase</th><th className="num">Kuantitas</th><th className="num">Harga satuan</th><th className="num">Estimasi</th></tr></thead><tbody>
                 {anggaran.map((x) => <tr key={x.id}><td><b>{x.nama}</b><div className="muted">{x.kategori} · {x.fase || "Umum"}{x.kode_input ? ` · ${x.kode_input}` : ""}</div></td><td className="num">{x.jumlah} {x.satuan}</td><td className="num">{rp(x.harga_satuan)}</td><td className="num">{rp(x.total_estimasi)}</td></tr>)}
                 <tr><td colSpan={3}><b>Total anggaran rinci</b></td><td className="num"><b>{rp(anggaran.reduce((s, x) => s + Number(x.total_estimasi || 0), 0))}</b></td></tr>
