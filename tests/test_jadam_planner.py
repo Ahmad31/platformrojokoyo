@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from app.main import (
     analisis_kelengkapan_lahan,
+    hitung_total_anggaran,
     buat_rencana_jadam,
     hitung_rekomendasi_stok_jadam,
     hitung_kebutuhan_produksi_jadam,
@@ -422,6 +423,14 @@ class JadamBaseProgramCalculatorTests(unittest.TestCase):
         self.assertAlmostEqual(js["total_siklus_min_liter"], 0.06, places=3)
         self.assertAlmostEqual(js["total_siklus_max_liter"], 0.242, places=3)
         self.assertEqual(js["status"], "berdasarkan_pengamatan")
+
+
+class ProjectBudgetCalculationTests(unittest.TestCase):
+    def test_budget_line_total_is_quantity_times_unit_price(self):
+        self.assertEqual(hitung_total_anggaran(2.5, 12000), 30000)
+
+    def test_zero_unit_price_is_allowed_for_self_produced_or_existing_material(self):
+        self.assertEqual(hitung_total_anggaran(3, 0), 0)
 
 
 if __name__ == "__main__":
