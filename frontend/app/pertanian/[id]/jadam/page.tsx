@@ -9,11 +9,11 @@ import { api } from "../../../../lib/api";
 const fmt = (value?: string | null) => value
   ? new Date(value + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })
   : "Belum ditentukan";
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const plusDays = (value: string, days: number) => {
-  const d = new Date(value + "T00:00:00"); d.setDate(d.getDate() + days); return iso(d);
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const today = () => iso(new Date());
+const angka = (v: number) => Number(v || 0).toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 export default function PanduanJadam() {
   const { id } = useParams<{ id: string }>();
@@ -25,11 +25,6 @@ export default function PanduanJadam() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [aiError, setAiError] = useState("");
-  const [soilFrequency, setSoilFrequency] = useState(3);
-  const [basicFrequency, setBasicFrequency] = useState("");
-  const [sprayFrequency, setSprayFrequency] = useState({ JMS: "0", JS: "0", JHS: "0", JWA: "0" });
-  const [frequencySaved, setFrequencySaved] = useState(false);
-
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,17 +33,14 @@ export default function PanduanJadam() {
         api<any>(`/proyek/${id}/jadam/rencana`),
         api<any>(`/proyek/${id}/analisis`),
       ]);
-      setRencana(rp); setAnalisis(ap);
-      const programs = rp.program_dasar_jadam?.program || [];
-      const soil = programs.find((x: any) => x.kode === "soil_foundation");
-      const basic = programs.find((x: any) => x.kode === "basic_additional");
-      setSoilFrequency(soil?.jumlah_aplikasi ?? 3);
-      setBasicFrequency(basic?.jumlah_aplikasi != null ? String(basic.jumlah_aplikasi) : "");
-      const foliar = rp.estimasi_referensi_jadam?.frekuensi || {};
-      setSprayFrequency({ JMS: String(foliar.JMS ?? 0), JS: String(foliar.JS ?? 0), JHS: String(foliar.JHS ?? 0), JWA: String(foliar.JWA ?? 0) });
+      setRencana(rp);
+      setAnalisis(ap);
       setError("");
-    } catch (e: any) { setError(e.message || "Gagal memuat panduan proyek."); }
-    finally { setLoading(false); }
+    } catch (e: any) {
+      setError(e.message || "Gagal memuat rencana JADAM.");
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
@@ -59,67 +51,178 @@ export default function PanduanJadam() {
     for (const item of rencana.input || []) {
       for (const phase of item.detail_fase || []) {
         const useDate = phase.tanggal_penggunaan_pertama;
-        if (!useDate) continue;
-        const lead = item.waktu_proses_hari_max ?? phase.waktu_proses_hari_max;
-        const reviewDate = phase.tanggal_tinjau_kesiapan || (useDate && lead != null ? plusDays(useDate, -Number(lead)) : useDate);
-        if (phase.mode === "terjadwal") {
-          const productionDate = phase.tanggal_mulai_produksi || (useDate && lead != null ? plusDays(useDate, -Number(lead)) : null);
-          result.push({ date: productionDate, title: `Mulai persiapan ${item.kode} — ${phase.fase}`, detail: `${item.nama}. Target penggunaan fase: ${fmt(useDate)}.`, type: "produksi", status: productionDate ? "Tanggal dihitung dari waktu proses master" : "Waktu proses belum ditentukan; tanggal produksi tidak ditebak", code: item.kode });
-          if (useDate) result.push({ date: useDate, title: `Periksa mutu batch ${item.kode} — ${phase.fase}`, detail: "Pastikan batch siap, lolos pemeriksaan, dan masih dalam batas pakai sebelum digunakan.", type: "pemeriksaan", status: "Pemeriksaan aktual tetap diperlukan", code: item.kode });
-        } else if (phase.mode === "berdasarkan_pengamatan") {
-          result.push({ date: reviewDate, title: `Tinjau kebutuhan ${item.kode} — ${phase.fase}`, detail: `${item.nama}. Amati tanaman dan identifikasi kebutuhan. Produksi/aplikasi hanya bila hasil pengamatan mendukung.`, type: "pengamatan", status: "Pengingat pengamatan, bukan perintah produksi atau aplikasi", code: item.kode });
-        } else if (phase.mode === "pendamping_aplikasi") {
-          result.push({ date: useDate, title: `Tinjau kebutuhan ${item.kode} — ${phase.fase}`, detail: "Pertimbangkan hanya bila larutan utama memerlukan pembasah dan uji kompatibilitas mendukung.", type: "kondisional", status: "Tidak diproduksi atau diaplikasikan otomatis", code: item.kode });
-        }
+        const date = phase.mode === "terjadwal"
+          ? phase.tanggal_mulai_produksi || useDate
+          : phase.tanggal_tinjau_kesiapan || useDate;
+        result.push({
+          date,
+          title: phase.mode === "terjadwal"
+            ? `Persiapan ${item.kode} — ${phase.fase}`
+            : `Pengamatan ${item.kode} — ${phase.fase}`,
+          detail: phase.mode === "terjadwal"
+            ? `${item.nama}. Periksa mutu batch sebelum penggunaan.`
+            : `${item.nama}. Catat kondisi tanaman; ini bukan perintah produksi atau aplikasi.`,
+          code: item.kode,
+          status: phase.mode === "terjadwal" ? "Persiapan terencana" : "Keputusan berdasarkan pengamatan",
+        });
       }
     }
     for (const step of analisis?.analisis?.langkah || []) {
-      const title = String(step.fase || ""), task = String(step.tugas || "");
+      const title = String(step.fase || "");
+      const task = String(step.tugas || "");
       if (/jadam|jlf|jms|jhs|js|jwa|pupuk|hama|penyakit|pengamatan/i.test(title + " " + task)) {
-        result.push({ date: step.tanggal || null, title: title || "Kegiatan budidaya", detail: task, type: "budidaya", status: "Kegiatan budidaya dari data master tanaman", code: "" });
+        result.push({ date: step.tanggal || null, title: title || "Kegiatan budidaya", detail: task, code: "Budidaya", status: "SOP tanaman" });
       }
     }
-    return result.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+    return result.filter(x => x.date).sort((a, b) => a.date.localeCompare(b.date));
   }, [rencana, analisis]);
 
-  const upcoming = events.filter((e) => e.date && e.date >= today()).slice(0, 8);
-  const todayTasks = events.filter((e) => e.date === today());
+  const upcoming = events.filter(e => e.date >= today()).slice(0, 8);
+  const todayTasks = events.filter(e => e.date === today());
+
+  const refresh = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" });
+      await load();
+    } catch (e: any) {
+      setError(e.message || "Gagal memperbarui rencana.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const ask = async (e: React.FormEvent) => {
-    e.preventDefault(); if (question.trim().length < 3) return;
+    e.preventDefault();
+    if (question.trim().length < 3) return;
     setBusy(true); setAiError(""); setAnswer("");
     try {
-      const result = await api<any>(`/proyek/${id}/jadam/asisten`, { method: "POST", body: JSON.stringify({ pertanyaan: question.trim() }) });
+      const result = await api<any>(`/proyek/${id}/jadam/asisten`, {
+        method: "POST", body: JSON.stringify({ pertanyaan: question.trim() }),
+      });
       setAnswer(result.jawaban || "Asisten tidak mengembalikan jawaban.");
-    } catch (err: any) { setAiError(err.message || "Asisten AI belum dapat dihubungi."); }
-    finally { setBusy(false); }
+    } catch (err: any) {
+      setAiError(err.message || "Asisten AI belum dapat dihubungi.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (loading) return <Shell><p className="muted">Menyiapkan panduan JADAM…</p></Shell>;
-  if (error) return <Shell><p className="err">{error}</p><Link href={`/pertanian/${id}`}>Kembali ke proyek</Link></Shell>;
+  if (error && !rencana) return <Shell><p className="err">{error}</p><Link href={`/pertanian/${id}`}>Kembali ke proyek</Link></Shell>;
+
+  const programs = rencana?.program_dasar_jadam?.program || [];
+  const inputs = rencana?.input || [];
 
   return (
     <Shell>
       <p><Link href={`/pertanian/${id}`}>← Kembali ke proyek</Link></p>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-        <div><h2 style={{ marginBottom: 4 }}>Panduan Kegiatan JADAM</h2><p className="muted" style={{ marginTop: 0 }}>{rencana.proyek.tanaman} · {rencana.proyek.luas_m2} m² · mulai {fmt(rencana.proyek.tanggal_mulai)}</p></div>
-        <Link href={`/pertanian/${id}/jadam/manajemen`}>Manajemen stok & batch →</Link>
+        <div>
+          <h2 style={{ marginBottom: 4 }}>Rencana JADAM</h2>
+          <p className="muted" style={{ marginTop: 0 }}>{rencana.proyek.tanaman} · {rencana.proyek.luas_m2} m² · mulai {fmt(rencana.proyek.tanggal_mulai)}</p>
+        </div>
+        <Link href={`/pertanian/${id}/jadam/manajemen`}>Stok & produksi →</Link>
       </div>
+      {error && <p className="err">{error}</p>}
 
-      <div className="card" style={{ borderLeft: "5px solid var(--g)" }}>
-        <h3 style={{ marginTop: 0 }}>Apa yang perlu dilakukan hari ini?</h3>
-        {todayTasks.length ? <ul>{todayTasks.map((x, i) => <li key={i}><b>{x.title}</b> — {x.detail}</li>)}</ul>
-          : <p>Belum ada kegiatan khusus JADAM yang jatuh pada hari ini menurut kalender proyek. Lihat persiapan terdekat di bawah dan tetap lakukan pemantauan rutin tanaman.</p>}
-        <p className="muted">Panduan ini adalah pengingat kegiatan. Keputusan aplikasi tetap mengikuti kondisi tanaman, hasil pengamatan, dan pemeriksaan keamanan input.</p>
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Ringkasan kebutuhan</h3>
+        <p className="muted">Sistem mengambil resep dan aturan dari Data Master JADAM, lalu menghitung angka berdasarkan luas proyek. Pengukuran lapangan hanya diperlukan untuk parameter yang berubah menurut alat, tanaman, atau kondisi lahan.</p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 10 }}>
+          <div><div className="muted">Luas proyek</div><b>{angka(rencana.proyek.luas_m2)} m²</b></div>
+          <div><div className="muted">Input dalam master</div><b>{inputs.length} jenis</b></div>
+          <div><div className="muted">Program referensi</div><b>{programs.length} program</b></div>
+          <div><div className="muted">Status kalibrasi</div><b>{rencana.kalibrasi?.status === "terkalibrasi" ? "Tersedia" : "Sebagian perlu ukur"}</b></div>
+        </div>
       </div>
 
       <div className="card">
-        <h3>Jadwal persiapan input dan kegiatan budidaya</h3>
-        <p className="muted">Tanggal produksi ditampilkan jika parameter waktu proses tersedia. Untuk input kondisional, kalender memberi pengingat memeriksa kesiapan, bukan memerintahkan penyemprotan.</p>
-        {!upcoming.length ? <p className="muted">Belum ada kegiatan bertanggal di masa mendatang. Perbarui rencana setelah mengubah data master atau tanggal proyek.</p> : (
+        <h3>Apa yang perlu dilakukan hari ini?</h3>
+        {todayTasks.length ? <ul>{todayTasks.map((x, i) => <li key={i}><b>{x.title}</b> — {x.detail}</li>)}</ul>
+          : <p>Belum ada tugas khusus yang dijadwalkan hari ini. Tetap lakukan pengamatan rutin sesuai SOP tanaman.</p>}
+        <p className="muted">Pengamatan membantu menentukan apakah input kondisional benar-benar diperlukan. Pengingat bukan perintah otomatis untuk membuat atau mengaplikasikan input.</p>
+      </div>
+
+      <div className="card">
+        <h3>Program dasar JADAM</h3>
+        <p className="muted">Kebutuhan per aplikasi dihitung otomatis dari angka referensi dan luas lahan. Frekuensi yang tidak ditetapkan secara universal tidak dipaksakan oleh sistem.</p>
+        {programs.map((program: any) => (
+          <div key={program.kode} style={{ paddingTop: 12, marginTop: 12, borderTop: "1px solid var(--bd)" }}>
+            <b>{program.nama}</b>
+            <div className="muted">{program.fase}</div>
+            {program.jumlah_aplikasi_min && program.jumlah_aplikasi_max
+              ? <p><b>Rentang referensi: {program.jumlah_aplikasi_min}–{program.jumlah_aplikasi_max} aplikasi</b></p>
+              : <p className="muted">Jumlah aplikasi mengikuti kebutuhan tanaman dan catatan pelaksanaan; tidak ada angka universal yang dipaksakan.</p>}
+            <div style={{ overflowX: "auto" }}>
+              <table><thead><tr><th>Bahan/input</th><th className="num">Per aplikasi</th><th className="num">Total referensi</th></tr></thead>
+                <tbody>{(program.input || []).map((x: any) => (
+                  <tr key={x.kode}>
+                    <td><b>{x.kode}</b></td>
+                    <td className="num">{angka(x.per_aplikasi)} {x.satuan}</td>
+                    <td className="num">{x.total_siklus_min != null
+                      ? `${angka(x.total_siklus_min)}–${angka(x.total_siklus_max)} ${x.satuan}`
+                      : "Per aplikasi; catat total aktual"}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="muted">{program.catatan}</p>
+          </div>
+        ))}
+        <p className="muted">{rencana.program_dasar_jadam?.catatan_skala} · Sumber: {rencana.program_dasar_jadam?.sumber}</p>
+      </div>
+
+      <div className="card">
+        <h3>Input JADAM per fase tanaman</h3>
+        <p className="muted">Status membedakan kebutuhan terjadwal, input berdasarkan pengamatan, dan bahan pendamping. Angka konsentrat hanya muncul bila volume aplikasi dan rasio pengenceran mempunyai dasar tervalidasi.</p>
+        {inputs.map((item: any) => (
+          <details key={item.kode} style={{ borderTop: "1px solid var(--bd)", padding: "12px 0" }}>
+            <summary style={{ cursor: "pointer" }}>
+              <b>{item.kode} — {item.nama}</b>
+              <span className="muted"> · {item.status_rencana === "siap_dihitung" ? "Dapat dihitung" : item.status_rencana === "kondisional" ? "Berdasarkan pengamatan" : item.status_rencana === "pendamping_kondisional" ? "Pendamping bila perlu" : "Menunggu kalibrasi"}</span>
+            </summary>
+            <p>{item.fungsi}</p>
+            <p className="muted">{item.instruksi}</p>
+            <table><tbody>
+              <tr><td>Kebutuhan konsentrat terjadwal</td><td className="num"><b>{item.total_konsentrat_terjadwal_liter == null ? "Belum dihitung" : `${angka(item.total_konsentrat_terjadwal_liter)} L`}</b></td></tr>
+              <tr><td>Ukuran batch acuan</td><td className="num">{item.batch_acuan_liter == null ? "Belum ditetapkan" : `${angka(item.batch_acuan_liter)} L`}</td></tr>
+              <tr><td>Waktu proses</td><td className="num">{item.waktu_proses_hari_min == null ? "Ikuti SOP resep" : `${item.waktu_proses_hari_min}–${item.waktu_proses_hari_max} hari`}</td></tr>
+            </tbody></table>
+            {(item.bahan_resep || []).length > 0 && <>
+              <h4>Bahan resep master</h4>
+              <table><tbody>{item.bahan_resep.map((b: any, i: number) => <tr key={i}><td>{b.bahan}</td><td className="num">{angka(b.jumlah)} {b.satuan}</td></tr>)}</tbody></table>
+            </>}
+            {(item.bahan_produksi_estimasi || []).length > 0 && <>
+              <h4>Estimasi bahan untuk kebutuhan proyek</h4>
+              <table><tbody>{item.bahan_produksi_estimasi.map((b: any, i: number) => <tr key={i}><td>{b.bahan}</td><td className="num">{angka(b.jumlah)} {b.satuan}</td></tr>)}</tbody></table>
+            </>}
+            <h4>Tahapan/fase</h4>
+            {(item.detail_fase || []).map((phase: any, i: number) => (
+              <div key={i} style={{ padding: "8px 0", borderTop: "1px solid var(--bd)" }}>
+                <b>{phase.fase}</b>
+                <div className="muted">{phase.mode === "terjadwal" ? "Terjadwal" : phase.mode === "berdasarkan_pengamatan" ? "Berdasarkan pengamatan" : "Pendamping bila diperlukan"}</div>
+                <div>{phase.total_konsentrat_liter == null ? "Tidak ada angka aplikasi otomatis." : `Konsentrat: ${angka(phase.total_konsentrat_liter)} L`}</div>
+                <div className="muted">Tinjau: {fmt(phase.tanggal_tinjau_kesiapan || phase.tanggal_penggunaan_pertama)}{phase.tanggal_mulai_produksi ? ` · Persiapan produksi: ${fmt(phase.tanggal_mulai_produksi)}` : ""}</div>
+              </div>
+            ))}
+            <h4>Proses, penyimpanan, dan keselamatan</h4>
+            <p>{item.proses || "Ikuti SOP resep yang sudah diverifikasi."}</p>
+            <p className="muted">{item.penyimpanan}</p>
+            <p className="muted"><b>Keselamatan:</b> {item.apd}</p>
+            {(item.sumber_referensi || []).length > 0 && <p className="muted">Referensi: {(item.sumber_referensi || []).map((url: string, i: number) => <span key={url}>{i > 0 ? " · " : ""}<a href={url} target="_blank" rel="noreferrer">JADAM {i + 1}</a></span>)}</p>}
+          </details>
+        ))}
+        <p className="muted">{rencana.kalibrasi?.panduan}</p>
+      </div>
+
+      <div className="card">
+        <h3>Jadwal persiapan dan pengamatan</h3>
+        {!upcoming.length ? <p className="muted">Belum ada kegiatan bertanggal ke depan.</p> : (
           <div style={{ display: "grid", gap: 12 }}>
             {upcoming.map((x, i) => <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(112px, 150px) 1fr", gap: 12, paddingBottom: 10, borderBottom: "1px solid var(--bd)" }}>
-              <div><b>{fmt(x.date)}</b><div className="muted">{x.code || "Budidaya"}</div></div>
+              <div><b>{fmt(x.date)}</b><div className="muted">{x.code}</div></div>
               <div><b>{x.title}</b><div>{x.detail}</div><div className="muted">{x.status}</div></div>
             </div>)}
           </div>
@@ -127,80 +230,24 @@ export default function PanduanJadam() {
       </div>
 
       <div className="card">
-        <h3>Estimasi kebutuhan input satu siklus</h3>
-        <p className="muted">Estimasi terkalibrasi per fase. Input kondisional mengikuti hasil pengamatan.</p>
-        <div style={{ overflowX: "auto" }}><table>
-          <thead><tr><th>Input / fase</th><th>Estimasi siklus</th><th>Persiapan</th><th>Status</th></tr></thead>
-          <tbody>{(rencana.input || []).flatMap((x: any) => (x.detail_fase || []).map((fase: any, i: number) => <tr key={`${x.kode}-${i}`}>
-            <td><b>{x.kode} — {fase.fase}</b><div className="muted">{x.nama}</div></td>
-            <td>{x.total_konsentrat_terjadwal_liter == null ? "Perlu kalibrasi" : `${x.total_konsentrat_terjadwal_liter} L total terjadwal`}</td>
-            <td>{fase.mode === "terjadwal" ? (fase.tanggal_mulai_produksi ? `Mulai ${fmt(fase.tanggal_mulai_produksi)}` : "Waktu proses belum ditentukan") : `Tinjau ${fmt(fase.tanggal_tinjau_kesiapan || fase.tanggal_penggunaan_pertama)}`}</td>
-            <td>{fase.mode === "terjadwal" ? "Persiapan dan pemeriksaan batch" : fase.mode === "berdasarkan_pengamatan" ? "Pengamatan; aplikasi sesuai kebutuhan" : "Pendamping bila perlu"}</td>
-          </tr>))}</tbody>
-        </table></div>
-        <p className="muted">{rencana.dasar_perhitungan}</p>
-        <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await api(`/proyek/${id}/jadam/rencana/refresh`, { method: "POST" }); await load(); } catch (e: any) { setError(e.message); } finally { setBusy(false); } }}>Perbarui perhitungan dari data master</button>
-      </div>
-
-      <div className="card">
-        <h3>Kalkulator program dasar JADAM</h3>
-        <p className="muted">Acuan JADAM, diskalakan sesuai luas proyek. Atur frekuensi aplikasi untuk menghitung total.</p>
-        <div style={{ display: "grid", gap: 10, maxWidth: 420 }}>
-          <label>Pengulangan Soil Foundation Builder (3–4 kali)</label>
-          <select value={soilFrequency} onChange={(e) => { setSoilFrequency(Number(e.target.value)); setFrequencySaved(false); }}>
-            <option value={3}>3 kali</option><option value={4}>4 kali</option>
-          </select>
-          <label>Basic Additional Fertilizer — jumlah aplikasi sepanjang pertumbuhan</label>
-          <input type="number" min="1" max="100" value={basicFrequency} onChange={(e) => { setBasicFrequency(e.target.value); setFrequencySaved(false); }} placeholder="Isi jumlah aplikasi" />
-
-          <h4>Frekuensi semprot daun (opsional)</h4>
-          <p className="muted">Isi sebagai skenario kebutuhan. JS/JHS tetap berdasarkan pengamatan.</p>
-          {(["JMS", "JS", "JHS", "JWA"] as const).map((kode) => <div key={kode} style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: 10, alignItems: "center" }}><label htmlFor={"freq-" + kode}>{kode} · kali/siklus</label><input id={"freq-" + kode} type="number" min="0" max="100" value={sprayFrequency[kode]} onChange={(e) => { setSprayFrequency(old => ({ ...old, [kode]: e.target.value })); setFrequencySaved(false); }} /></div>)}
-          <button type="button" disabled={busy || !basicFrequency || Number(basicFrequency) < 1 || Number(basicFrequency) > 100} onClick={async () => {
-            setBusy(true); setError(""); setFrequencySaved(false);
-            try {
-              await api("/proyek/" + id + "/jadam/program-dasar", { method: "POST", body: JSON.stringify({ soil_foundation: soilFrequency, basic_additional: Number(basicFrequency), semprot_jms: Number(sprayFrequency.JMS), semprot_js: Number(sprayFrequency.JS), semprot_jhs: Number(sprayFrequency.JHS), semprot_jwa: Number(sprayFrequency.JWA) }) });
-              await load(); setFrequencySaved(true);
-            } catch (e: any) { setError(e.message || "Gagal menyimpan frekuensi."); }
-            finally { setBusy(false); }
-          }}>{busy ? "Menyimpan…" : "Simpan frekuensi & hitung ulang"}</button>
-          {frequencySaved && <p className="muted">Frekuensi tersimpan.</p>}
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+          <div><h3 style={{ margin: 0 }}>Data dan perhitungan</h3><p className="muted">Rencana proyek memakai snapshot master. Perbarui secara sengaja jika master JADAM berubah.</p></div>
+          <button type="button" disabled={busy} onClick={refresh}>{busy ? "Memperbarui…" : "Perbarui dari Data Master"}</button>
         </div>
-        {(rencana.program_dasar_jadam?.program || []).map((program: any) => (
-          <div key={program.kode} style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid var(--bd)" }}>
-            <b>{program.nama}</b> — {program.fase}
-            <p className="muted">Jumlah: {program.jumlah_aplikasi == null ? "Belum diatur" : program.jumlah_aplikasi + " kali"}</p>
-            <div style={{ overflowX: "auto" }}><table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total sesuai frekuensi</th></tr></thead><tbody>
-              {(program.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}</td><td>{x.per_aplikasi} {x.satuan}</td><td>{x.total_siklus == null ? "Atur frekuensi dahulu" : x.total_siklus + " " + x.satuan}</td></tr>)}
-            </tbody></table></div>
-          </div>
-        ))}
-        <details style={{ marginTop: 12 }}>
-          <summary>Estimasi semprot daun</summary>
-          <p className="muted">Asumsi awal: 500 L larutan akhir untuk sekitar 3.300 m². Sesuaikan dengan tajuk dan kalibrasi alat.</p>
-          <table><thead><tr><th>Input</th><th>Per aplikasi</th><th>Total siklus</th></tr></thead><tbody>
-            {(rencana.estimasi_referensi_jadam?.input || []).map((x: any) => <tr key={x.kode}><td>{x.kode}<div className="muted">{x.status === "berdasarkan_pengamatan" ? "Pengamatan" : x.status === "pendamping_aplikasi" ? "Pendamping" : "Opsional"}</div></td><td>{x.per_aplikasi_min_liter}–{x.per_aplikasi_max_liter} L</td><td>{x.total_siklus_min_liter == null ? "Belum diatur" : String(x.total_siklus_min_liter) + "–" + String(x.total_siklus_max_liter) + " L"}</td></tr>) }
-          </tbody></table>
-          <p className="muted">JWA untuk campuran JMS foliar: {rencana.estimasi_referensi_jadam?.jwa_khusus_jms_foliar_liter ?? 0} L per aplikasi.</p>
-        </details>
-        
-        <a href="https://en.jadam.kr/" target="_blank" rel="noreferrer">Referensi JADAM</a>
       </div>
 
       <div className="card">
         <h3>Asisten AI JADAM</h3>
-        <p className="muted">Tanyakan dengan bahasa sehari-hari. Asisten membaca data proyek dan rencana JADAM ini. Perhitungan volume tetap berasal dari mesin aturan; AI membantu menjelaskan dan memberi langkah belajar.</p>
+        <p className="muted">Tanyakan cara membaca rencana atau langkah pengamatan. Mesin perhitungan tetap menjadi sumber angka; AI hanya membantu menjelaskan.</p>
         <form onSubmit={ask}>
-          <label htmlFor="jadam-question">Apa yang ingin Anda ketahui?</label>
-          <textarea id="jadam-question" rows={3} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Contoh: Saya baru pertama kali menanam cabai. Apa yang perlu saya siapkan minggu ini?" />
+          <label htmlFor="jadam-question">Pertanyaan</label>
+          <textarea id="jadam-question" rows={3} value={question} onChange={e => setQuestion(e.target.value)} placeholder="Contoh: Bagaimana cara mengamati kebutuhan nutrisi tomat?" />
           <button disabled={busy || question.trim().length < 3}>{busy ? "Sedang menjawab…" : "Tanyakan kepada Asisten JADAM"}</button>
         </form>
         {aiError && <p className="err">{aiError}</p>}
         {answer && <div style={{ marginTop: 14, padding: 12, borderRadius: 8, background: "var(--bg)", whiteSpace: "pre-wrap" }}>{answer}</div>}
-        <p className="muted">AI opsional menggunakan Ollama lokal. Jawaban AI bukan pengganti pemeriksaan lapangan, SOP, atau validasi dosis.</p>
+        <p className="muted">AI opsional menggunakan Ollama lokal. Ikuti referensi, SOP, SDS, dan pemeriksaan lapangan.</p>
       </div>
-
-      <div className="card"><h3>Kelola stok dan catatan penggunaan</h3><p>Jika Anda sudah siap mengelola batch produksi, pemeriksaan mutu, stok, dan catatan aplikasi, buka halaman manajemen teknis.</p><Link href={`/pertanian/${id}/jadam/manajemen`}><b>Buka Manajemen Input JADAM →</b></Link></div>
     </Shell>
   );
 }
