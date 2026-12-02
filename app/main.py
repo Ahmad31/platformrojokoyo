@@ -1042,6 +1042,7 @@ def buat_rencana_jadam(p: Proyek, crop: dict, profil_master: Optional[dict] = No
             "kode": kode,
             "nama": profil["nama"],
             "fungsi": profil["fungsi"],
+            "proses": profil.get("proses"),
             "kategori": profil["kategori"],
             "mode": mode_list[0] if len(set(mode_list)) == 1 else "multi_fase",
             "status_rencana": status,
