@@ -2690,7 +2690,12 @@ def hitung_rekomendasi_stok_jadam(rencana: dict, batch_rows: list[dict]) -> list
             for x in batch_rows
             if x.get("jenis") == kode and x.get("status") == "siap_digunakan"
         ), 3)
-        kebutuhan = item.get("total_konsentrat_terjadwal_liter")
+        target_stok = (rencana.get("persiapan_input") or {}).get("target_stok", {}).get(kode)
+        kebutuhan_terjadwal = item.get("total_konsentrat_terjadwal_liter")
+        kebutuhan = (
+            max(float(kebutuhan_terjadwal or 0), float(target_stok))
+            if target_stok is not None or kebutuhan_terjadwal is not None else None
+        )
         acuan = item.get("batch_acuan_liter")
         if kebutuhan is None:
             status, kurang, batch_tambahan, volume_produksi, bahan = "belum_dapat_dihitung", None, None, None, None
@@ -2715,6 +2720,8 @@ def hitung_rekomendasi_stok_jadam(rencana: dict, batch_rows: list[dict]) -> list
             "kode": kode,
             "nama": item.get("nama"),
             "kebutuhan_konsentrat_liter": kebutuhan,
+            "kebutuhan_terjadwal_liter": kebutuhan_terjadwal,
+            "target_stok_persiapan_liter": target_stok,
             "stok_layak_tersedia_liter": tersedia,
             "kekurangan_liter": kurang,
             "jumlah_batch_tambahan": batch_tambahan,
