@@ -66,6 +66,27 @@ export default function Laporan() {
           </div>
 
           <div className="card">
+            <h3>Anggaran rinci dan realisasi tertaut</h3>
+            <p className="muted">Anggaran rinci hanya menghitung item yang sudah dimasukkan petani. Nilai belum mencakup kebutuhan yang belum diberi harga atau belum dimasukkan.</p>
+            {(d.anggaran_rinci?.items || []).length === 0 ? <p className="muted">Belum ada item anggaran rinci.</p> : (
+              <table>
+                <thead><tr><th>Item</th><th className="num">Estimasi</th><th className="num">Aktual tertaut</th><th className="num">Sisa</th></tr></thead>
+                <tbody>
+                  {d.anggaran_rinci.items.map((x: any) => (
+                    <tr key={x.id}>
+                      <td><b>{x.nama}</b><div className="muted">{x.kategori} · {x.fase || "Umum"}{x.kode_input ? ` · ${x.kode_input}` : ""}</div></td>
+                      <td className="num">{rp(x.total_estimasi)}</td>
+                      <td className="num">{rp(x.aktual_tertaut)}</td>
+                      <td className="num">{rp(x.selisih)}</td>
+                    </tr>
+                  ))}
+                  <tr><td><b>Total</b></td><td className="num"><b>{rp(d.anggaran_rinci.total_estimasi)}</b></td><td className="num"><b>{rp(d.anggaran_rinci.total_aktual_tertaut)}</b></td><td className="num"><b>{rp(d.anggaran_rinci.total_estimasi - d.anggaran_rinci.total_aktual_tertaut)}</b></td></tr>
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="card">
             <h3>Biaya per kategori</h3>
             <table>
               <thead><tr><th>Kategori</th><th className="num">Estimasi</th><th className="num">Aktual</th><th className="num">Selisih</th></tr></thead>
