@@ -3023,6 +3023,17 @@ def laporan(proyek_id: int, user: User = Depends(user_aktif), session: Session =
     if utama and laba < 0:
         temuan.append("Projek rugi. Tinjau biaya terbesar dan harga jual realisasi.")
 
+    anggaran_rows = session.exec(
+        select(AnggaranProyek).where(AnggaranProyek.proyek_id == p.id)
+        .order_by(AnggaranProyek.kategori, AnggaranProyek.fase, AnggaranProyek.id)
+    ).all()
+    biaya_tertaut = session.exec(
+        select(BiayaAktual).where(BiayaAktual.proyek_id == p.id, BiayaAktual.anggaran_id.is_not(None))
+    ).all()
+    aktual_per_anggaran: dict[int, float] = {}
+    for biaya_item in biaya_tertaut:
+        aktual_per_anggaran[biaya_item.anggaran_id] = aktual_per_anggaran.get(biaya_item.anggaran_id, 0.0) + biaya_item.jumlah
+
     return {
         "proyek": p,
         "tanaman": a["tanaman"]["nama"],
@@ -3041,21 +3052,16 @@ def laporan(proyek_id: int, user: User = Depends(user_aktif), session: Session =
                             "selisih": round(akt_kat[k] - est_kat[k])} for k in KATEGORI_BIAYA],
         "anggaran_rinci": {
             "items": [
-                {**x.model_dump(), "total_estimasi": hitung_total_anggaran(x.jumlah, x.harga_satuan)}
-                for x in session.exec(
-                    select(AnggaranProyek).where(AnggaranProyek.proyek_id == p.id)
-                    .order_by(AnggaranProyek.kategori, AnggaranProyek.fase, AnggaranProyek.id)
-                ).all()
+                {
+                    **x.model_dump(),
+                    "total_estimasi": hitung_total_anggaran(x.jumlah, x.harga_satuan),
+                    "aktual_tertaut": round(aktual_per_anggaran.get(x.id, 0.0), 2),
+                    "selisih": round(hitung_total_anggaran(x.jumlah, x.harga_satuan) - aktual_per_anggaran.get(x.id, 0.0), 2),
+                }
+                for x in anggaran_rows
             ],
-            "total_estimasi": round(sum(
-                hitung_total_anggaran(x.jumlah, x.harga_satuan)
-                for x in session.exec(select(AnggaranProyek).where(AnggaranProyek.proyek_id == p.id)).all()
-            ), 2),
-            "total_aktual_tertaut": round(sum(
-                b.jumlah for b in session.exec(select(BiayaAktual).where(
-                    BiayaAktual.proyek_id == p.id, BiayaAktual.anggaran_id.is_not(None)
-                )).all()
-            ), 2),
+            "total_estimasi": round(sum(hitung_total_anggaran(x.jumlah, x.harga_satuan) for x in anggaran_rows), 2),
+            "total_aktual_tertaut": round(sum(aktual_per_anggaran.values()), 2),
         },
         "temuan": temuan,
     }
