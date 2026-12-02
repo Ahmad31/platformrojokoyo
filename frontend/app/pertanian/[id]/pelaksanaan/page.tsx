@@ -192,7 +192,7 @@ export default function Pelaksanaan() {
             </form>
             {anggaran.length === 0 ? <p className="muted">Belum ada item anggaran.</p> : (
               <table><thead><tr><th>Item / fase</th><th className="num">Kuantitas</th><th className="num">Harga satuan</th><th className="num">Estimasi</th></tr></thead><tbody>
-                {anggaran.map((x) => <tr key={x.id}><td><b>{x.nama}</b><div className="muted">{x.kategori} · {x.fase || "Umum"}{x.kode_input ? ` · ${x.kode_input}` : ""}</div></td><td className="num">{x.jumlah} {x.satuan}</td><td className="num">{rp(x.harga_satuan)}</td><td className="num">{rp(x.total_estimasi)}</td></tr>)}
+                {anggaran.map((x) => <tr key={x.id}><td><b>{x.nama}</b><div className="muted">{x.kategori} · {x.fase || "Umum"}{x.kode_input ? ` · ${x.kode_input}` : ""}</div></td><td className="num">{x.jumlah} {x.satuan}</td><td className="num">{rp(x.harga_satuan)}</td><td className="num">{rp(x.total_estimasi)}<div className="muted">Aktual tertaut: {rp(x.aktual_tertaut || 0)}</div></td></tr>)}
                 <tr><td colSpan={3}><b>Total anggaran rinci</b></td><td className="num"><b>{rp(anggaran.reduce((s, x) => s + Number(x.total_estimasi || 0), 0))}</b></td></tr>
               </tbody></table>
             )}
