@@ -388,6 +388,20 @@ class JadamBaseProgramCalculatorTests(unittest.TestCase):
         self.assertAlmostEqual(jlf_basic["per_aplikasi"], 1.818, places=3)
         self.assertIsNone(jlf_basic["total_siklus"])
 
+    def test_reference_program_displays_automatic_range_without_forcing_frequency(self):
+        result = hitung_program_dasar_jadam(200)
+        soil = next(x for x in result["program"] if x["kode"] == "soil_foundation")
+        basic = next(x for x in result["program"] if x["kode"] == "basic_additional")
+        jms = next(x for x in soil["input"] if x["kode"] == "JMS")
+        gc_jlf = next(x for x in basic["input"] if x["kode"] == "GC_JLF")
+        self.assertEqual(soil["jumlah_aplikasi_min"], 3)
+        self.assertEqual(soil["jumlah_aplikasi_max"], 4)
+        self.assertAlmostEqual(jms["total_siklus_min"], 90.909, places=3)
+        self.assertAlmostEqual(jms["total_siklus_max"], 121.212, places=3)
+        self.assertIsNone(basic["jumlah_aplikasi"])
+        self.assertIsNone(gc_jlf["total_siklus"])
+        self.assertAlmostEqual(gc_jlf["per_aplikasi"], 1.818, places=3)
+
     def test_user_frequency_updates_program_cycle_total(self):
         result = hitung_program_dasar_jadam(200, {"soil_foundation": 4, "basic_additional": 5})
         soil = next(x for x in result["program"] if x["kode"] == "soil_foundation")
