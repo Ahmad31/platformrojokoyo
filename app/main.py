@@ -2805,6 +2805,23 @@ def ringkasan_stok_jadam(proyek_id: int, user: User = Depends(user_aktif), sessi
 @app.post("/proyek/{proyek_id}/jadam/batch", status_code=201)
 def tambah_batch_jadam(proyek_id: int, data: JadamBatchIn, user: User = Depends(user_aktif), session: Session = Depends(get_session)):
     proyek_milik(session, user, proyek_id)
+    if data.jenis in ("JS", "JWA"):
+        kebijakan = session.exec(
+            select(JadamProductionPolicy).where(
+                JadamProductionPolicy.user_id == user.id,
+                JadamProductionPolicy.jenis == data.jenis,
+                JadamProductionPolicy.aktif == True,
+            )
+        ).all()
+        aman = any(
+            x.operator_terlatih and x.sop_kimia_terverifikasi and x.sds_tersedia
+            for x in kebijakan
+        )
+        if not aman:
+            raise HTTPException(
+                403,
+                f"Produksi {data.jenis} diblokir: aktifkan kebijakan dengan operator terlatih, SOP kimia terverifikasi, dan SDS tersedia terlebih dahulu."
+            )
     produksi = data.tanggal_produksi or date.today()
     if data.perkiraan_siap and data.perkiraan_siap < produksi:
         raise HTTPException(400, "Perkiraan tanggal siap tidak boleh sebelum tanggal produksi")
