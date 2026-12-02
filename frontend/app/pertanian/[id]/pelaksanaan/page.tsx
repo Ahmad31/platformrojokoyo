@@ -13,18 +13,19 @@ export default function Pelaksanaan() {
   const [r, setR] = useState<any>(null);
   const [jurnal, setJurnal] = useState<any[]>([]);
   const [biaya, setBiaya] = useState<any[]>([]);
+  const [anggaran, setAnggaran] = useState<any[]>([]);
   const [panenList, setPanenList] = useState<any[]>([]);
   const [pn, setPn] = useState({ tanggal: hariIni(), jenis: "utama", jumlah_kg: "", terjual_kg: "", harga_per_kg: "", catatan: "" });
   const [err, setErr] = useState("");
   const [semua, setSemua] = useState(false);
   const [j, setJ] = useState({ tanggal: hariIni(), catatan: "" });
-  const [b, setB] = useState({ tanggal: hariIni(), kategori: "input_jadam", keterangan: "", jumlah: "" });
+  const [b, setB] = useState({ tanggal: hariIni(), kategori: "input_jadam", anggaran_id: "", keterangan: "", jumlah: "" });
 
   const muat = useCallback(async () => {
     try {
       setR(await api(`/proyek/${id}/ringkasan`)); // berurutan: ringkasan membuat checklist saat pertama kali
-      const [jr, bi, pa] = await Promise.all([api(`/proyek/${id}/jurnal`), api(`/proyek/${id}/biaya`), api(`/proyek/${id}/panen`)]);
-      setJurnal(jr); setBiaya(bi); setPanenList(pa);
+      const [jr, bi, pa, ag] = await Promise.all([api(`/proyek/${id}/jurnal`), api(`/proyek/${id}/biaya`), api(`/proyek/${id}/panen`), api(`/proyek/${id}/anggaran`)]);
+      setJurnal(jr); setBiaya(bi); setPanenList(pa); setAnggaran(ag);
     } catch (e: any) { setErr(e.message); }
   }, [id]);
   useEffect(() => { muat(); }, [muat]);
@@ -42,8 +43,8 @@ export default function Pelaksanaan() {
   const tambahBiaya = (e: React.FormEvent) => {
     e.preventDefault();
     aksi(async () => {
-      await api(`/proyek/${id}/biaya`, { method: "POST", body: JSON.stringify({ ...b, jumlah: Number(b.jumlah) }) });
-      setB({ ...b, keterangan: "", jumlah: "" });
+      await api(`/proyek/${id}/biaya`, { method: "POST", body: JSON.stringify({ ...b, anggaran_id: b.anggaran_id ? Number(b.anggaran_id) : null, jumlah: Number(b.jumlah) }) });
+      setB({ ...b, anggaran_id: "", keterangan: "", jumlah: "" });
     });
   };
 
@@ -161,12 +162,31 @@ export default function Pelaksanaan() {
           </div>
 
           <div className="card">
+            <h3>Anggaran rinci proyek</h3>
+            <p className="muted">Daftarkan kebutuhan, kuantitas, satuan, dan harga satuan. Total dihitung otomatis. Harga 0 dapat digunakan untuk bahan milik sendiri; isi biaya tenaga atau proses bila ada.</p>
+            {anggaran.length === 0 ? <p className="muted">Belum ada rincian anggaran. Tambahkan item melalui endpoint anggaran atau kelola di halaman berikutnya.</p> : (
+              <table><thead><tr><th>Item / fase</th><th className="num">Kuantitas</th><th className="num">Harga satuan</th><th className="num">Estimasi</th></tr></thead><tbody>
+                {anggaran.map((x) => <tr key={x.id}><td><b>{x.nama}</b><div className="muted">{x.kategori} · {x.fase || "Umum"}{x.kode_input ? ` · ${x.kode_input}` : ""}</div></td><td className="num">{x.jumlah} {x.satuan}</td><td className="num">{rp(x.harga_satuan)}</td><td className="num">{rp(x.total_estimasi)}</td></tr>)}
+                <tr><td colSpan={3}><b>Total anggaran rinci</b></td><td className="num"><b>{rp(anggaran.reduce((s, x) => s + Number(x.total_estimasi || 0), 0))}</b></td></tr>
+              </tbody></table>
+            )}
+          </div>
+
+          <div className="card">
             <h3>Biaya aktual</h3>
             <form onSubmit={tambahBiaya}>
               <label>Tanggal</label><input type="date" value={b.tanggal} onChange={(e) => setB({ ...b, tanggal: e.target.value })} required />
               <label>Kategori</label>
               <select value={b.kategori} onChange={(e) => setB({ ...b, kategori: e.target.value })}>
                 {KAT.map((k) => <option key={k}>{k}</option>)}
+              </select>
+              <label>Hubungkan ke item anggaran (opsional)</label>
+              <select value={b.anggaran_id} onChange={(e) => {
+                const item = anggaran.find((x) => String(x.id) === e.target.value);
+                setB({ ...b, anggaran_id: e.target.value, kategori: item?.kategori || b.kategori, keterangan: item?.nama || b.keterangan });
+              }}>
+                <option value="">Biaya umum / belum dianggarkan</option>
+                {anggaran.filter((x) => x.kategori === b.kategori).map((x) => <option key={x.id} value={x.id}>{x.nama} · {x.fase || "Umum"}</option>)}
               </select>
               <label>Keterangan</label><input value={b.keterangan} onChange={(e) => setB({ ...b, keterangan: e.target.value })} />
               <label>Jumlah (Rp)</label><input type="number" min="1" value={b.jumlah} onChange={(e) => setB({ ...b, jumlah: e.target.value })} required />
