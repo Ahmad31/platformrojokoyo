@@ -395,7 +395,7 @@ Checklist JADAM disusun per fase:
 
 Tugas terbuka disinkronkan dengan rencana terbaru. Tugas yang telah selesai dipertahankan sebagai riwayat dan tidak dipindahkan saat master diperbarui.
 
-**Batas biaya:** estimasi biaya input pada model usaha masih memakai pos agregat biaya input per hektare; harga pokok per liter per resep belum menjadi komponen RAB itemized. Pencatatan biaya aktual tersedia pada pelaksanaan proyek, tetapi belum otomatis dikaitkan ke kode input/resep. Karena itu jangan mengubah estimasi volume JADAM menjadi biaya rupiah tanpa harga bahan dan biaya batch yang tercatat.
+**Batas biaya yang masih berlaku:** RAB itemized proyek dan pengaitan biaya aktual ke item anggaran sudah tersedia. Namun, kuantitas kebutuhan JADAM dari planner belum otomatis diubah menjadi item RAB, dan harga pokok per liter per resep belum dihitung dari biaya bahan, tenaga, energi, wadah, serta hasil batch aktual. Jangan mengubah estimasi volume JADAM menjadi biaya rupiah tanpa data harga dan biaya produksi batch yang tercatat.
 
 
 ## Anggaran rinci proyek dan pengaitan realisasi biaya
