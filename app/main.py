@@ -761,7 +761,7 @@ JADAM_PROGRAM_DASAR = {
             "kode": "basic_additional", "nama": "Basic Additional Fertilizer",
             "fase": "Pemeliharaan selama pertumbuhan",
             "jumlah_aplikasi_min": 1, "jumlah_aplikasi_default": None, "jumlah_aplikasi_max": None,
-            "frekuensi_status": "wajib_diatur_pengguna",
+            "frekuensi_status": "total_mengikuti_catatan_aplikasi_aktual",
             "input_per_program": [
                 {"kode": "JMS", "jumlah": 500, "satuan": "liter"},
                 {"kode": "air_laut_atau_garam", "jumlah": 60, "satuan": "liter air laut atau 1.5 kg garam laut"},
@@ -776,24 +776,26 @@ JADAM_PROGRAM_DASAR = {
 
 
 def hitung_program_dasar_jadam(luas_m2: float, frekuensi: Optional[dict] = None) -> dict:
-    """Hitung paket program dasar JADAM per luas dan jumlah pengulangan pilihan pengguna."""
+    """Skalakan angka referensi JADAM; jangan meminta frekuensi yang tidak ditetapkan referensi."""
     faktor = float(luas_m2) / JADAM_PROGRAM_DASAR["luas_acuan_m2"]
     frekuensi = frekuensi or {}
     hasil_program = []
     for program in JADAM_PROGRAM_DASAR["program"]:
         jumlah = frekuensi.get(program["kode"], program["jumlah_aplikasi_default"])
         if jumlah is not None:
-            jumlah = int(jumlah)
-            if jumlah < program["jumlah_aplikasi_min"]:
-                jumlah = program["jumlah_aplikasi_min"]
+            jumlah = max(int(program["jumlah_aplikasi_min"]), int(jumlah))
             if program["jumlah_aplikasi_max"] is not None:
-                jumlah = min(jumlah, program["jumlah_aplikasi_max"])
+                jumlah = min(jumlah, int(program["jumlah_aplikasi_max"]))
         inputs = []
         for item in program["input_per_program"]:
-            per_aplikasi = round(item["jumlah"] * faktor, 3)
+            per_aplikasi = round(float(item["jumlah"]) * faktor, 3)
+            total = round(per_aplikasi * jumlah, 3) if jumlah is not None else None
             inputs.append({
-                **item, "per_aplikasi": per_aplikasi,
-                "total_siklus": round(per_aplikasi * jumlah, 3) if jumlah is not None else None
+                **item, "per_aplikasi": per_aplikasi, "total_siklus": total,
+                "total_siklus_min": round(per_aplikasi * int(program["jumlah_aplikasi_min"]), 3)
+                    if program["jumlah_aplikasi_max"] is not None else None,
+                "total_siklus_max": round(per_aplikasi * int(program["jumlah_aplikasi_max"]), 3)
+                    if program["jumlah_aplikasi_max"] is not None else None,
             })
         hasil_program.append({
             "kode": program["kode"], "nama": program["nama"], "fase": program["fase"],
@@ -807,7 +809,7 @@ def hitung_program_dasar_jadam(luas_m2: float, frekuensi: Optional[dict] = None)
         "faktor_skala": round(faktor, 6), "sumber": JADAM_PROGRAM_DASAR["sumber"],
         "sumber_url": JADAM_PROGRAM_DASAR["sumber_url"], "catatan_skala": JADAM_PROGRAM_DASAR["catatan_skala"],
         "program": hasil_program,
-        "rumus": "Kebutuhan per aplikasi = takaran referensi × (luas proyek / 3.300 m²); total siklus = kebutuhan per aplikasi × jumlah aplikasi yang dipilih."
+        "rumus": "Kebutuhan per aplikasi = angka referensi × (luas proyek / 3.300 m²). Soil Foundation menampilkan rentang 3–4 aplikasi; Basic Additional dihitung per aplikasi dan totalnya mengikuti catatan aplikasi aktual."
     }
 
 def hitung_estimasi_referensi_jadam(luas_m2: float, frekuensi_daun: Optional[dict] = None) -> dict:
