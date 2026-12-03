@@ -2682,6 +2682,61 @@ def sisa_stok_batch(session: Session, batch: JadamBatch) -> float:
 
 
 
+def hitung_rekomendasi_persiapan_input_jadam(rencana: dict) -> list[dict]:
+    """Kuantitas awal stok antisipasi: program tanah 3 aplikasi + cadangan foliar 1 aplikasi."""
+    luas = float((rencana.get("proyek") or {}).get("luas_m2") or 0)
+    program = (rencana.get("program_dasar_jadam") or {}).get("program", [])
+    soil = next((x for x in program if x.get("kode") == "soil_foundation"), {})
+    soil_inputs = {x.get("kode"): x for x in soil.get("input", [])}
+    foliar = {
+        x.get("kode"): x
+        for x in (rencana.get("estimasi_referensi_jadam") or {}).get("input", [])
+    }
+    input_plan = {x.get("kode"): x for x in rencana.get("input", [])}
+    specs = {
+        "JMS": ("JADAM Soil Foundation Builder, 3 aplikasi acuan", soil_inputs.get("JMS", {}).get("total_siklus"), "Program tanah satu siklus"),
+        "JLF": ("GC-JLF Soil Foundation, 3 aplikasi acuan", soil_inputs.get("GC_JLF", {}).get("total_siklus"), "Program tanah satu siklus; resep bahan baku tetap perlu dipilih"),
+        "JS": ("Batas atas referensi untuk cadangan 1 aplikasi", foliar.get("JS", {}).get("per_aplikasi_max_liter"), "Cadangan 1 aplikasi; bukan total pemakaian sampai panen"),
+        "JHS": ("Batas atas referensi untuk cadangan 1 aplikasi", foliar.get("JHS", {}).get("per_aplikasi_max_liter"), "Cadangan 1 aplikasi; varian herbal dipilih sesuai sasaran"),
+        "JWA": ("Batas atas referensi untuk cadangan 1 aplikasi", foliar.get("JWA", {}).get("per_aplikasi_max_liter"), "Cadangan 1 aplikasi pendamping; bukan aplikasi mandiri"),
+    }
+    hasil = []
+    for kode in ("JMS", "JLF", "JS", "JHS", "JWA"):
+        nama, jumlah, cakupan = specs[kode]
+        item = input_plan.get(kode, {})
+        fase_dates = [
+            (rencana.get("proyek") or {}).get("tanggal_mulai")
+            for _ in []
+        ]
+        hari = min(
+            (int(x.get("hari_pertama", 0)) for x in item.get("detail_fase", [])),
+            default=0,
+        )
+        tanggal_penggunaan = (
+            date.fromisoformat(rencana["proyek"]["tanggal_mulai"]) + timedelta(days=hari)
+            if rencana.get("proyek", {}).get("tanggal_mulai") else None
+        )
+        lead_min = item.get("waktu_proses_hari_min")
+        lead_max = item.get("waktu_proses_hari_max")
+        tanggal_mulai = (
+            tanggal_penggunaan - timedelta(days=int(lead_max))
+            if tanggal_penggunaan and lead_max is not None else None
+        )
+        hasil.append({
+            "kode": kode,
+            "nama": item.get("nama", kode),
+            "jumlah_rekomendasi_liter": round(float(jumlah), 3) if jumlah is not None else None,
+            "dasar": nama,
+            "cakupan": cakupan,
+            "tanggal_penggunaan_pertama": tanggal_penggunaan.isoformat() if tanggal_penggunaan else None,
+            "tanggal_mulai_produksi": tanggal_mulai.isoformat() if tanggal_mulai else None,
+            "lead_time_hari_min": lead_min,
+            "lead_time_hari_max": lead_max,
+            "dapat_dihitung": jumlah is not None,
+        })
+    return hasil
+
+
 def hitung_rekomendasi_stok_jadam(rencana: dict, batch_rows: list[dict]) -> list[dict]:
     """Bandingkan kebutuhan konsentrat terjadwal dengan stok batch yang layak dipakai."""
     hasil = []
@@ -2693,11 +2748,13 @@ def hitung_rekomendasi_stok_jadam(rencana: dict, batch_rows: list[dict]) -> list
             if x.get("jenis") == kode and x.get("status") == "siap_digunakan"
         ), 3)
         target_stok = (rencana.get("persiapan_input") or {}).get("target_stok", {}).get(kode)
-        kebutuhan_terjadwal = item.get("total_konsentrat_terjadwal_liter")
-        kebutuhan = (
-            max(float(kebutuhan_terjadwal or 0), float(target_stok))
-            if target_stok is not None or kebutuhan_terjadwal is not None else None
+        rekomendasi_awal = next(
+            (x.get("jumlah_rekomendasi_liter") for x in hitung_rekomendasi_persiapan_input_jadam(rencana) if x.get("kode") == kode),
+            None,
         )
+        kebutuhan_terjadwal = item.get("total_konsentrat_terjadwal_liter")
+        kandidat = [float(x) for x in (kebutuhan_terjadwal, target_stok, rekomendasi_awal) if x is not None]
+        kebutuhan = max(kandidat) if kandidat else None
         acuan = item.get("batch_acuan_liter")
         if kebutuhan is None:
             status, kurang, batch_tambahan, volume_produksi, bahan = "belum_dapat_dihitung", None, None, None, None
