@@ -185,24 +185,51 @@ export default function ManajemenJadam() {
 
       <div className="card">
         <h3>Produksi batch aktual</h3>
-        <form id="jadam-produksi-form" onSubmit={simpanBatch}>
-          <label>Jenis input</label>
-          <select value={b.jenis} onChange={(e) => setB({ ...b, jenis: e.target.value })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
-          <label>Nama / kode batch (opsional)</label>
-          <input value={b.nama_batch} onChange={(e) => setB({ ...b, nama_batch: e.target.value })} placeholder="Contoh: JMS-bedeng-utara-01" />
-          <label>Volume produksi (liter)</label>
-          <input type="number" min="0.1" step="0.1" required value={b.volume_liter} onChange={(e) => setB({ ...b, volume_liter: e.target.value })} />
-          <label>Tanggal produksi</label>
-          <input type="date" required value={b.tanggal_produksi} onChange={(e) => setB({ ...b, tanggal_produksi: e.target.value })} />
-          <label>Perkiraan siap (opsional, bukan otomatis dinyatakan layak)</label>
-          <input type="date" value={b.perkiraan_siap} onChange={(e) => setB({ ...b, perkiraan_siap: e.target.value })} />
-          <label>Batas pakai hasil penilaian Anda (opsional)</label>
-          <input type="date" value={b.batas_pakai} onChange={(e) => setB({ ...b, batas_pakai: e.target.value })} />
-          <label>Kondisi penyimpanan</label>
-          <input value={b.kondisi_simpan} onChange={(e) => setB({ ...b, kondisi_simpan: e.target.value })} placeholder="Contoh: wadah tertutup, teduh" />
-          <label>Catatan bahan / proses</label>
-          <textarea value={b.catatan} onChange={(e) => setB({ ...b, catatan: e.target.value })} />
-          <button disabled={busy}>Simpan batch</button>
+        <form
+          id="jadam-produksi-form"
+          onSubmit={simpanBatch}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+            gap: 16,
+            alignItems: "start",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-jenis">Jenis input</label>
+            <select id="batch-jenis" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.jenis} onChange={(e) => setB({ ...b, jenis: e.target.value })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-nama">Nama / kode batch (opsional)</label>
+            <input id="batch-nama" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.nama_batch} onChange={(e) => setB({ ...b, nama_batch: e.target.value })} placeholder="Contoh: JMS-bedeng-utara-01" />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-volume">Volume produksi (liter)</label>
+            <input id="batch-volume" type="number" min="0.1" step="0.1" required style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.volume_liter} onChange={(e) => setB({ ...b, volume_liter: e.target.value })} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-tanggal">Tanggal produksi</label>
+            <input id="batch-tanggal" type="date" required style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.tanggal_produksi} onChange={(e) => setB({ ...b, tanggal_produksi: e.target.value })} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-siap">Perkiraan siap (opsional, bukan otomatis dinyatakan layak)</label>
+            <input id="batch-siap" type="date" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.perkiraan_siap} onChange={(e) => setB({ ...b, perkiraan_siap: e.target.value })} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-batas-pakai">Batas pakai hasil penilaian Anda (opsional)</label>
+            <input id="batch-batas-pakai" type="date" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.batas_pakai} onChange={(e) => setB({ ...b, batas_pakai: e.target.value })} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="batch-kondisi">Kondisi penyimpanan</label>
+            <input id="batch-kondisi" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={b.kondisi_simpan} onChange={(e) => setB({ ...b, kondisi_simpan: e.target.value })} placeholder="Contoh: wadah tertutup, teduh" />
+          </div>
+          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
+            <label htmlFor="batch-catatan">Catatan bahan / proses</label>
+            <textarea id="batch-catatan" rows={4} style={{ display: "block", width: "100%", minHeight: 110, boxSizing: "border-box", resize: "vertical" }} value={b.catatan} onChange={(e) => setB({ ...b, catatan: e.target.value })} placeholder="Catat bahan baku, kondisi proses, perubahan, atau hasil pengamatan..." />
+          </div>
+          <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-start", alignItems: "center" }}>
+            <button type="submit" disabled={busy} style={{ minWidth: 160, minHeight: 42, padding: "10px 20px", whiteSpace: "nowrap" }}>Simpan batch</button>
+          </div>
         </form>
       </div>
 
