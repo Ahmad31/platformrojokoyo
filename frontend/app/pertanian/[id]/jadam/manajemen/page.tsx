@@ -251,39 +251,69 @@ export default function ManajemenJadam() {
 
       <div className="card">
         <h3>3. Catat aplikasi ke lahan</h3>
-        <form onSubmit={simpanAplikasi}>
-          <label>Jenis input</label>
-          <select value={a.jenis} onChange={(e) => setA({ ...a, jenis: e.target.value, batch_id: "" })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
-          <label>Batch sumber (opsional)</label>
-          <select value={a.batch_id} onChange={(e) => {
-            const x = siap.find((v) => String(v.id) === e.target.value);
-            setA({ ...a, batch_id: e.target.value, volume_batch_liter: "", jenis: x?.jenis || a.jenis });
-          }}>
-            <option value="">Tidak memilih batch</option>
-            {siap.map((x) => <option key={x.id} value={x.id}>{x.jenis} · {x.nama_batch || `#${x.id}`} · tersedia {x.volume_tersedia_liter} L</option>)}
-          </select>
-          <label>Tanggal aplikasi</label>
-          <input type="date" required value={a.tanggal} onChange={(e) => setA({ ...a, tanggal: e.target.value })} />
-          {a.batch_id && <>
-            <label>Volume konsentrat yang diambil dari batch (liter)</label>
-            <input type="number" min="0.001" step="0.001" required value={a.volume_batch_liter} onChange={(e) => setA({ ...a, volume_batch_liter: e.target.value })} />
-            <p className="muted">Angka ini mengurangi stok batch. Isikan volume konsentrat yang benar-benar diambil, bukan volume larutan setelah diencerkan.</p>
-          </>}
-          <label>Volume larutan kerja yang diaplikasikan (liter)</label>
-          <input type="number" min="0.1" step="0.1" required value={a.volume_liter} onChange={(e) => setA({ ...a, volume_liter: e.target.value })} />
-          <label>Pengenceran / dosis</label>
-          <input value={a.pengenceran} onChange={(e) => setA({ ...a, pengenceran: e.target.value })} placeholder="Catat sesuai panduan input dan uji lokal" />
-          <label>Sasaran aplikasi</label>
-          <input value={a.sasaran} onChange={(e) => setA({ ...a, sasaran: e.target.value })} placeholder="Tanah, daun, hama yang teramati, dll." />
-          <label>Dasar keputusan aplikasi</label>
-          <input value={a.dasar_aplikasi} onChange={(e) => setA({ ...a, dasar_aplikasi: e.target.value })} placeholder="Contoh: hasil pengamatan menunjukkan gejala ..." />
-          <label>Cuaca saat aplikasi</label>
-          <input value={a.cuaca} onChange={(e) => setA({ ...a, cuaca: e.target.value })} />
-          <label>Hasil pengamatan setelah aplikasi</label>
-          <textarea value={a.hasil_pengamatan} onChange={(e) => setA({ ...a, hasil_pengamatan: e.target.value })} />
-          <label>Catatan</label>
-          <textarea value={a.catatan} onChange={(e) => setA({ ...a, catatan: e.target.value })} />
-          <button disabled={busy}>Simpan catatan aplikasi</button>
+        <form
+          onSubmit={simpanAplikasi}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))",
+            gap: 16,
+            alignItems: "start",
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-jenis">Jenis input</label>
+            <select id="aplikasi-jenis" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.jenis} onChange={(e) => setA({ ...a, jenis: e.target.value, batch_id: "" })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-batch">Batch sumber (opsional)</label>
+            <select id="aplikasi-batch" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.batch_id} onChange={(e) => {
+              const x = siap.find((v) => String(v.id) === e.target.value);
+              setA({ ...a, batch_id: e.target.value, volume_batch_liter: "", jenis: x?.jenis || a.jenis });
+            }}>
+              <option value="">Tidak memilih batch</option>
+              {siap.map((x) => <option key={x.id} value={x.id}>{x.jenis} · {x.nama_batch || `#${x.id}`} · tersedia {x.volume_tersedia_liter} L</option>)}
+            </select>
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-tanggal">Tanggal aplikasi</label>
+            <input id="aplikasi-tanggal" type="date" required style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.tanggal} onChange={(e) => setA({ ...a, tanggal: e.target.value })} />
+          </div>
+          {a.batch_id && <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-volume-batch">Volume konsentrat yang diambil dari batch (liter)</label>
+            <input id="aplikasi-volume-batch" type="number" min="0.001" step="0.001" required style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.volume_batch_liter} onChange={(e) => setA({ ...a, volume_batch_liter: e.target.value })} />
+            <p className="muted">Mengurangi stok batch. Isikan volume konsentrat yang benar-benar diambil, bukan volume larutan setelah diencerkan.</p>
+          </div>}
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-volume">Volume larutan kerja yang diaplikasikan (liter)</label>
+            <input id="aplikasi-volume" type="number" min="0.1" step="0.1" required style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.volume_liter} onChange={(e) => setA({ ...a, volume_liter: e.target.value })} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-pengenceran">Pengenceran / dosis</label>
+            <input id="aplikasi-pengenceran" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.pengenceran} onChange={(e) => setA({ ...a, pengenceran: e.target.value })} placeholder="Catat sesuai panduan input dan uji lokal" />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-sasaran">Sasaran aplikasi</label>
+            <input id="aplikasi-sasaran" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.sasaran} onChange={(e) => setA({ ...a, sasaran: e.target.value })} placeholder="Tanah, daun, hama yang teramati, dll." />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-dasar">Dasar keputusan aplikasi</label>
+            <input id="aplikasi-dasar" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.dasar_aplikasi} onChange={(e) => setA({ ...a, dasar_aplikasi: e.target.value })} placeholder="Contoh: hasil pengamatan menunjukkan gejala ..." />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <label htmlFor="aplikasi-cuaca">Cuaca saat aplikasi</label>
+            <input id="aplikasi-cuaca" style={{ display: "block", width: "100%", minHeight: 42, boxSizing: "border-box" }} value={a.cuaca} onChange={(e) => setA({ ...a, cuaca: e.target.value })} />
+          </div>
+          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
+            <label htmlFor="aplikasi-hasil">Hasil pengamatan setelah aplikasi</label>
+            <textarea id="aplikasi-hasil" rows={4} style={{ display: "block", width: "100%", minHeight: 110, boxSizing: "border-box", resize: "vertical" }} value={a.hasil_pengamatan} onChange={(e) => setA({ ...a, hasil_pengamatan: e.target.value })} placeholder="Contoh: perubahan kondisi tanaman, respons sasaran, atau gejala yang masih terlihat..." />
+          </div>
+          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
+            <label htmlFor="aplikasi-catatan">Catatan tambahan</label>
+            <textarea id="aplikasi-catatan" rows={4} style={{ display: "block", width: "100%", minHeight: 110, boxSizing: "border-box", resize: "vertical" }} value={a.catatan} onChange={(e) => setA({ ...a, catatan: e.target.value })} placeholder="Informasi tambahan yang perlu disimpan..." />
+          </div>
+          <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-start", alignItems: "center" }}>
+            <button type="submit" disabled={busy} style={{ minWidth: 190, minHeight: 42, padding: "10px 20px", whiteSpace: "nowrap" }}>Simpan catatan aplikasi</button>
+          </div>
         </form>
       </div>
 
