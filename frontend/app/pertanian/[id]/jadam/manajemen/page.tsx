@@ -15,6 +15,7 @@ export default function ManajemenJadam() {
   const [rencana, setRencana] = useState<any>(null);
   const [evaluasi, setEvaluasi] = useState<any>(null);
   const [ringkasanStok, setRingkasanStok] = useState<any>(null);
+  const [rencanaProduksi, setRencanaProduksi] = useState<any[]>([]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [b, setB] = useState({ jenis: "JMS", nama_batch: "", volume_liter: "20", tanggal_produksi: hariIni(), perkiraan_siap: "", batas_pakai: "", kondisi_simpan: "", catatan: "" });
@@ -22,14 +23,15 @@ export default function ManajemenJadam() {
 
   const muat = useCallback(async () => {
     try {
-      const [bs, aps, rp, ev, stok] = await Promise.all([
+      const [bs, aps, rp, ev, stok, orders] = await Promise.all([
         api<any[]>(`/proyek/${id}/jadam/batch`),
         api<any[]>(`/proyek/${id}/jadam/aplikasi`),
         api<any>(`/proyek/${id}/jadam/rencana`),
         api<any>(`/proyek/${id}/jadam/evaluasi`),
-        api<any>(`/proyek/${id}/jadam/ringkasan-stok`)
+        api<any>(`/proyek/${id}/jadam/ringkasan-stok`),
+        api<any[]>(`/inventori/jadam/rencana-produksi/daftar`)
       ]);
-      setBatch(bs); setAplikasi(aps); setRencana(rp); setEvaluasi(ev); setRingkasanStok(stok); setErr("");
+      setBatch(bs); setAplikasi(aps); setRencana(rp); setEvaluasi(ev); setRingkasanStok(stok); setRencanaProduksi(orders.filter((x: any) => x.status !== "selesai" && x.status !== "dibatalkan")); setErr("");
     } catch (e: any) { setErr(e.message); }
   }, [id]);
 
@@ -81,7 +83,7 @@ export default function ManajemenJadam() {
     <Shell>
       <p><Link href={`/pertanian/${id}`}>← Kembali ke detail projek</Link></p>
       <h2>Manajemen input JADAM</h2>
-      <p className="muted">Catat produksi per batch, pemeriksaan mutu, dan penggunaan input. Aplikasi tidak menetapkan umur simpan universal: isi tanggal siap dan batas pakai berdasarkan bahan, proses, kondisi simpan, serta pemeriksaan aktual.</p>
+      <p className="muted">Catat batch yang benar-benar telah diproduksi, pemeriksaan mutu, dan penggunaan input. Aplikasi tidak menetapkan umur simpan universal: isi tanggal siap dan batas pakai berdasarkan bahan, proses, kondisi simpan, serta pemeriksaan aktual.</p>
       {err && <p className="err">{err}</p>}
 
       {rencana && <div className="card">
@@ -134,14 +136,55 @@ export default function ManajemenJadam() {
             <td>{x.kebutuhan_konsentrat_liter == null ? "Belum dapat dihitung" : `${x.kebutuhan_konsentrat_liter} L`}</td>
             <td>{x.stok_layak_tersedia_liter} L</td>
             <td>{x.kekurangan_liter == null ? "—" : `${x.kekurangan_liter} L`}</td>
-            <td>{x.jumlah_batch_tambahan == null ? "Belum dapat dihitung" : `${x.jumlah_batch_tambahan} batch · ${x.volume_produksi_disarankan_liter ?? 0} L`}{x.bahan_produksi_disarankan?.map((b: any) => <div className="muted" key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>)}{x.jumlah_batch_tambahan > 0 && <button type="button" disabled={busy} onClick={() => { setB({ ...b, jenis: x.kode, volume_liter: String(x.volume_produksi_disarankan_liter), nama_batch: `Rekomendasi-${x.kode}-${hariIni()}` }); document.getElementById("jadam-produksi-form")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Gunakan rekomendasi</button>}</td>
+            <td>{x.jumlah_batch_tambahan == null ? "Belum dapat dihitung" : `${x.jumlah_batch_tambahan} batch · ${x.volume_produksi_disarankan_liter ?? 0} L`}{x.bahan_produksi_disarankan?.map((b: any) => <div className="muted" key={b.bahan}>{b.bahan}: {b.jumlah} {b.satuan}</div>)}{x.volume_produksi_disarankan_liter > 0 && <button type="button" disabled={busy} onClick={async () => {
+              setBusy(true); setErr("");
+              try {
+                const start = hariIni();
+                const ready = x.tanggal_mulai_produksi_rencana || "";
+                const payload = {
+                  jenis: x.kode,
+                  resep_key: ["JLF", "JHS"].includes(x.kode) ? "" : "referensi_jadam",
+                  volume_rencana_liter: Number(x.volume_produksi_disarankan_liter),
+                  jumlah_batch: Math.max(1, Number(x.jumlah_batch_tambahan || 1)),
+                  tanggal_mulai_rencana: ready && ready >= start ? ready : start,
+                  tanggal_target_siap: null,
+                  alasan: "Dari rekomendasi produksi berdasarkan stok",
+                  catatan: "Rencana persediaan saja. Belum merupakan batch aktual atau izin memulai produksi."
+                };
+                await api("/inventori/jadam/rencana-produksi/rencanakan", { method: "POST", body: JSON.stringify(payload) });
+                await muat();
+              } catch (e: any) { setErr(e.message); }
+              finally { setBusy(false); }
+            }}>Gunakan rekomendasi</button>}</td>
             <td>{x.status === "stok_mencukupi" ? "Stok mencukupi" : x.status === "perlu_produksi" ? "Perlu produksi" : x.status === "resep_batch_belum_tersedia" ? "Resep/batch belum tersedia" : "Belum dapat dihitung"}</td>
           </tr>)}</tbody>
         </table></div>}
       </div>
 
       <div className="card">
-        <h3>1. Catat produksi batch</h3>
+        <h3>Rencana produksi</h3>
+        <p className="muted">Rencana dari rekomendasi stok. Menyimpan rencana tidak membuat batch aktual. Konfirmasi produksi hanya dilakukan setelah persyaratan operator dan keselamatan dipenuhi.</p>
+        {!rencanaProduksi.length ? <p className="muted">Belum ada rencana produksi.</p> : <div style={{ overflowX: "auto" }}><table>
+          <thead><tr><th>Input</th><th>Volume rencana</th><th>Jadwal</th><th>Status</th><th>Aksi</th></tr></thead>
+          <tbody>{rencanaProduksi.map((x: any) => <tr key={x.id}>
+            <td><b>{x.jenis}</b></td><td>{x.volume_rencana_liter} L</td>
+            <td>{x.tanggal_mulai_rencana}{x.tanggal_target_siap ? <div className="muted">Target siap: {x.tanggal_target_siap}</div> : null}</td>
+            <td>{x.status === "direncanakan" ? "Direncanakan — belum diproduksi" : x.status === "dikonfirmasi" ? "Diizinkan untuk mulai" : x.status === "dalam_proses" ? "Dalam proses" : x.status}</td>
+            <td>{x.status === "direncanakan" ? <button type="button" disabled={busy} onClick={async () => {
+              setBusy(true); setErr("");
+              try { await api(`/inventori/jadam/rencana-produksi/${x.id}/konfirmasi`, { method: "POST" }); await muat(); }
+              catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+            }}>Konfirmasi izin produksi</button> : x.status === "dikonfirmasi" ? <button type="button" disabled={busy} onClick={async () => {
+              setBusy(true); setErr("");
+              try { await api(`/inventori/jadam/rencana-produksi/${x.id}/mulai`, { method: "POST" }); await muat(); }
+              catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+            }}>Mulai produksi</button> : "—"}</td>
+          </tr>)}</tbody>
+        </table></div>}
+      </div>
+
+      <div className="card">
+        <h3>Produksi batch aktual</h3>
         <form id="jadam-produksi-form" onSubmit={simpanBatch}>
           <label>Jenis input</label>
           <select value={b.jenis} onChange={(e) => setB({ ...b, jenis: e.target.value })}>{JENIS.map((x) => <option key={x}>{x}</option>)}</select>
