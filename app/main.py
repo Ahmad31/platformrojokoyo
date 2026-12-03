@@ -212,7 +212,8 @@ class JadamProductionPolicyIn(SQLModel):
 
 
 class JadamPersiapanInputIn(SQLModel):
-    target_stok: dict = Field(default_factory=dict)
+    jumlah_rencana_liter: dict = Field(default_factory=dict)
+    tanggal_mulai_produksi: dict = Field(default_factory=dict)
 
 
 class JadamAssistantIn(SQLModel):
@@ -1739,7 +1740,10 @@ def ambil_persiapan_input_jadam(proyek_id: int, user: User = Depends(user_aktif)
     proyek = proyek_milik(session, user, proyek_id)
     row = session.get(RencanaJadam, proyek_id)
     data = (row.data or {}).get("persiapan_input", {}) if row else {}
-    return {"target_stok": data.get("target_stok", {})}
+    return {
+        "jumlah_rencana_liter": data.get("jumlah_rencana_liter", {}),
+        "tanggal_mulai_produksi": data.get("tanggal_mulai_produksi", {}),
+    }
 
 
 @app.put("/proyek/{proyek_id}/jadam/persiapan")
@@ -1749,11 +1753,18 @@ def simpan_persiapan_input_jadam(
 ):
     proyek = proyek_milik(session, user, proyek_id)
     kode_valid = {"JMS", "JLF", "JS", "JHS", "JWA"}
-    for kode, jumlah in data.target_stok.items():
+    for kode, jumlah in data.jumlah_rencana_liter.items():
         if kode not in kode_valid:
             raise HTTPException(400, f"Jenis input tidak dikenal: {kode}")
-        if jumlah is not None and (not isinstance(jumlah, (int, float)) or isinstance(jumlah, bool) or jumlah < 0):
-            raise HTTPException(400, f"Target stok {kode} harus angka >= 0 atau null")
+        if not isinstance(jumlah, (int, float)) or isinstance(jumlah, bool) or jumlah < 0:
+            raise HTTPException(400, f"Jumlah rencana {kode} harus angka >= 0")
+    for kode, tanggal in data.tanggal_mulai_produksi.items():
+        if kode not in kode_valid:
+            raise HTTPException(400, f"Jenis input tidak dikenal: {kode}")
+        try:
+            date.fromisoformat(tanggal)
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"Tanggal produksi {kode} tidak valid")
     row = session.get(RencanaJadam, proyek_id)
     if not row:
         tanaman = session.get(Tanaman, proyek.nama_tanaman)
@@ -1762,11 +1773,15 @@ def simpan_persiapan_input_jadam(
         profil, kalibrasi = konfigurasi_jadam(session)
         row = RencanaJadam(proyek_id=proyek_id, data=buat_rencana_jadam(proyek, crop_dict(tanaman), profil, kalibrasi))
     old = (row.data or {}).get("persiapan_input", {})
-    merged = {**old, **{k: (round(float(v), 3) if v is not None else None) for k, v in data.target_stok.items()}}
-    row.data = {**row.data, "persiapan_input": {"target_stok": merged}}
+    jumlah_merged = {**old.get("jumlah_rencana_liter", {}), **{k: round(float(v), 3) for k, v in data.jumlah_rencana_liter.items()}}
+    tanggal_merged = {**old.get("tanggal_mulai_produksi", {}), **data.tanggal_mulai_produksi}
+    row.data = {**row.data, "persiapan_input": {
+        "jumlah_rencana_liter": jumlah_merged,
+        "tanggal_mulai_produksi": tanggal_merged,
+    }}
     session.add(row)
     session.commit()
-    return {"ok": True, "target_stok": merged}
+    return {"ok": True, "jumlah_rencana_liter": jumlah_merged, "tanggal_mulai_produksi": tanggal_merged}
 
 
 @app.post("/proyek/{proyek_id}/jadam/program-dasar")
@@ -2850,12 +2865,25 @@ def ringkasan_stok_jadam(proyek_id: int, user: User = Depends(user_aktif), sessi
         {**jadam_batch_out(x), "volume_tersedia_liter": sisa_stok_batch(session, x)}
         for x in rows
     ]
+    persiapan = (rencana.get("persiapan_input") or {})
+    rekomendasi = hitung_rekomendasi_persiapan_input_jadam(rencana)
+    rekomendasi_by_code = {x["kode"]: x for x in rekomendasi}
+    stok_per_input = hitung_rekomendasi_stok_jadam(rencana, batch_out)
+    for item in stok_per_input:
+        code = item["kode"]
+        item["rekomendasi_awal_liter"] = rekomendasi_by_code.get(code, {}).get("jumlah_rekomendasi_liter")
+        override = persiapan.get("jumlah_rencana_liter", {}).get(code)
+        if override is not None:
+            item["volume_produksi_disarankan_liter"] = round(float(override), 3)
+            item["status"] = "rencana_diedit"
+        item["tanggal_mulai_produksi_rencana"] = persiapan.get("tanggal_mulai_produksi", {}).get(code) or rekomendasi_by_code.get(code, {}).get("tanggal_mulai_produksi")
     return {
         "proyek_id": proyek_id,
         "tanaman": rencana["proyek"]["tanaman"],
         "luas_m2": rencana["proyek"]["luas_m2"],
-        "per_input": hitung_rekomendasi_stok_jadam(rencana, batch_out),
-        "catatan": "Kebutuhan berasal dari snapshot rencana proyek. Perbarui rencana setelah mengubah kalibrasi Data Master.",
+        "per_input": stok_per_input,
+        "rekomendasi_persiapan": rekomendasi,
+        "catatan": "Rekomendasi awal untuk persediaan; bukan dosis aplikasi. Nilai JS/JHS/JWA adalah cadangan 1 aplikasi referensi, bukan prediksi jumlah aplikasi sampai panen.",
     }
 
 
