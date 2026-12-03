@@ -220,6 +220,17 @@ class JadamAssistantIn(SQLModel):
     pertanyaan: str = Field(min_length=3, max_length=2000)
 
 
+class JadamProductionPlanIn(SQLModel):
+    jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA"]
+    resep_key: str = Field(default="", max_length=100)
+    volume_rencana_liter: float = Field(gt=0)
+    jumlah_batch: int = Field(default=1, ge=1)
+    tanggal_mulai_rencana: date
+    tanggal_target_siap: Optional[date] = None
+    alasan: str = Field(default="", max_length=1000)
+    catatan: str = Field(default="", max_length=1000)
+
+
 class JadamProductionOrderConfirmIn(SQLModel):
     jenis: Literal["JMS", "JLF", "JS", "JHS", "JWA", "LAINNYA"]
     resep_key: str = Field(default="", max_length=100)
@@ -1486,6 +1497,76 @@ def rencana_produksi_jadam(user: User = Depends(user_aktif), session: Session = 
         "rekomendasi": rekomendasi,
         "catatan": "Kebutuhan JLF/JHS harus dipisahkan berdasarkan resep/varian. Batch hanya dihitung jika kode dan resep cocok. Perkiraan batch masa depan adalah pasokan proyeksi, bukan stok siap. Semua saran memerlukan konfirmasi petani.",
     }
+
+
+@app.post("/inventori/jadam/rencana-produksi/rencanakan", status_code=201)
+def buat_draft_rencana_produksi_jadam(
+    data: JadamProductionPlanIn,
+    user: User = Depends(user_aktif),
+    session: Session = Depends(get_session),
+):
+    """Menyimpan rencana volume dan jadwal; tidak membuat batch atau memulai reaksi produksi."""
+    if data.tanggal_target_siap and data.tanggal_target_siap < data.tanggal_mulai_rencana:
+        raise HTTPException(400, "Tanggal target siap tidak boleh sebelum tanggal mulai rencana.")
+    resep_key = data.resep_key.strip()
+    if data.jenis not in ("JLF", "JHS") and not resep_key:
+        resep_key = "referensi_jadam"
+    order = JadamProductionOrder(
+        user_id=user.id,
+        jenis=data.jenis,
+        resep_key=resep_key,
+        volume_rencana_liter=data.volume_rencana_liter,
+        jumlah_batch=data.jumlah_batch,
+        tanggal_mulai_rencana=data.tanggal_mulai_rencana,
+        tanggal_target_siap=data.tanggal_target_siap,
+        status="direncanakan",
+        alasan=data.alasan,
+        catatan=data.catatan,
+    )
+    session.add(order)
+    session.commit()
+    session.refresh(order)
+    return {
+        "id": order.id,
+        "status": order.status,
+        "ok": True,
+        "pesan": "Rencana tersimpan. Belum ada batch yang diproduksi.",
+    }
+
+
+@app.post("/inventori/jadam/rencana-produksi/{order_id}/konfirmasi")
+def konfirmasi_draft_rencana_produksi_jadam(
+    order_id: int,
+    user: User = Depends(user_aktif),
+    session: Session = Depends(get_session),
+):
+    """Pemeriksaan keselamatan dilakukan saat rencana akan diotorisasi untuk produksi aktual."""
+    order = session.get(JadamProductionOrder, order_id)
+    if not order or order.user_id != user.id:
+        raise HTTPException(404, "Rencana produksi tidak ditemukan.")
+    if order.status != "direncanakan":
+        raise HTTPException(400, "Hanya rencana berstatus direncanakan yang dapat dikonfirmasi.")
+    if order.jenis in ("JLF", "JHS") and not order.resep_key.strip():
+        raise HTTPException(400, f"{order.jenis} harus memiliki resep/varian sebelum produksi dikonfirmasi.")
+    policy = session.exec(select(JadamProductionPolicy).where(
+        JadamProductionPolicy.user_id == user.id,
+        JadamProductionPolicy.jenis == order.jenis,
+        JadamProductionPolicy.resep_key == order.resep_key,
+        JadamProductionPolicy.aktif == True,
+    )).first()
+    if not policy:
+        raise HTTPException(400, f"Kebijakan produksi {order.jenis} belum aktif.")
+    if order.jenis in ("JS", "JWA") and not (
+        policy.operator_terlatih and policy.sop_kimia_terverifikasi and policy.sds_tersedia
+    ):
+        raise HTTPException(
+            403,
+            f"Produksi {order.jenis} belum diizinkan: operator terlatih, SOP kimia terverifikasi, dan SDS wajib tersedia.",
+        )
+    order.status = "dikonfirmasi"
+    session.add(order)
+    session.commit()
+    return {"ok": True, "id": order.id, "status": order.status}
 
 
 @app.post("/inventori/jadam/rencana-produksi/konfirmasi")
