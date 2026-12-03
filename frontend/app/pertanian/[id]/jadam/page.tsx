@@ -81,14 +81,14 @@ export default function PersiapanJadamPage() {
     setSaving(true); setError(""); setPesan("");
     try {
       const jumlah_rencana_liter: Record<string, number> = {};
-      const tanggal_mulai_produksi: Record<string, string> = {};
+      const tanggal_mulai_produksi: Record<string, string | null> = {};
       for (const code of CODES) {
         const raw = jumlah[code];
         if (raw === "" || raw == null || !Number.isFinite(Number(raw)) || Number(raw) < 0) {
           throw new Error(`Isi jumlah rencana ${code} dengan angka 0 atau lebih.`);
         }
         jumlah_rencana_liter[code] = Number(raw);
-        if (tanggal[code]) tanggal_mulai_produksi[code] = tanggal[code];
+        tanggal_mulai_produksi[code] = tanggal[code] || null;
       }
       await api(`/proyek/${id}/jadam/persiapan`, {
         method: "PUT",
@@ -116,7 +116,7 @@ export default function PersiapanJadamPage() {
     </div>
 
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>Jumlah yang perlu disiapkan</h3>
+      <h3 style={{ marginTop: 0 }}>Rekomendasi persiapan input</h3>
       <p>Sistem sudah mengisi rekomendasi awal berdasarkan luas lahan dan acuan JADAM. Periksa jumlahnya, lalu ubah jika diperlukan. Stok yang sudah layak digunakan otomatis mengurangi jumlah yang perlu diproduksi.</p>
       {error && <p className="err">{error}</p>}
       {pesan && <p style={{ color: "green" }}>{pesan}</p>}
@@ -144,7 +144,7 @@ export default function PersiapanJadamPage() {
                 <b>{num(stock)} L</b>
               </div>
               <div>
-                <label htmlFor={`qty-${code}`}>Jumlah yang akan disiapkan (liter)</label>
+                <label htmlFor={`qty-${code}`}>Rencana produksi (liter)</label>
                 <input id={`qty-${code}`} type="number" min="0" step="0.001" value={jumlah[code] ?? ""} onChange={e => setJumlah(v => ({ ...v, [code]: e.target.value }))} placeholder="Masukkan jumlah" />
               </div>
               <div>
@@ -175,7 +175,7 @@ export default function PersiapanJadamPage() {
       <p>Rencana ini membantu memperkirakan persediaan sebelum dibutuhkan. Menyimpan rencana tidak berarti batch sudah diproduksi atau input harus langsung diaplikasikan.</p>
       <div style={{ overflowX: "auto" }}>
         <table>
-          <thead><tr><th>Input</th><th>Jumlah rencana</th><th>Stok layak</th><th>Perlu disiapkan</th></tr></thead>
+          <thead><tr><th>Input</th><th>Rencana produksi</th><th>Stok layak tersedia</th></tr></thead>
           <tbody>{rows.map(({ code, current, planned }) => {
             const stock = Number(current?.stok_layak_tersedia_liter || 0);
             return <tr key={code}>
